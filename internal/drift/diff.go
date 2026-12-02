@@ -392,9 +392,15 @@ func flatten(out map[string]string, path string, v any, norm func(string) string
 			flatten(out, path+segment(k), child, norm)
 		}
 	case []any:
+		if strs, ok := sortedStrings(x); ok {
+			// A list of plain strings (capabilities, topology keys) is a
+			// set: order is not drift.
+			x = strs
+		}
 		if len(x) == 0 {
 			out[path] = "[]"
 		}
+		named := map[string]bool{}
 		for i, item := range x {
 			if m, ok := item.(map[string]any); ok {
 				if name, ok := m["name"].(string); ok && name != "" {
@@ -405,6 +411,13 @@ func flatten(out map[string]string, path string, v any, norm func(string) string
 						}
 					}
 					key := path + "[name=" + name + "]"
+					if named[key] {
+						// A repeated name (env vars may repeat) falls back
+						// to its position, so neither item hides the other.
+						flatten(out, path+"["+strconv.Itoa(i)+"]", item, norm)
+						continue
+					}
+					named[key] = true
 					if len(rest) == 0 {
 						out[key] = "(present)"
 					}
@@ -424,6 +437,25 @@ func flatten(out map[string]string, path string, v any, norm func(string) string
 		raw, _ := json.Marshal(x)
 		out[path] = string(raw)
 	}
+}
+
+// sortedStrings returns a sorted copy of a list whose items are all
+// strings.
+func sortedStrings(x []any) ([]any, bool) {
+	strs := make([]string, 0, len(x))
+	for _, item := range x {
+		s, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		strs = append(strs, s)
+	}
+	sort.Strings(strs)
+	out := make([]any, len(strs))
+	for i, s := range strs {
+		out[i] = s
+	}
+	return out, true
 }
 
 func segment(key string) string {

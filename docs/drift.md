@@ -12,7 +12,7 @@ An object in one overlay only is a `drift-resource-missing` finding (medium) on 
 
 ## Field differences
 
-Matched objects are compared field by field. Paths follow the manifest layout down to the field the snapshot records, for example `spec.template.spec.containers[name=api].securityContext.runAsNonRoot`. List items with a name are addressed by name, so reordering is not drift. ConfigMap and Secret keys are compared by name only (`data.LOG_LEVEL`); values are never collected.
+Matched objects are compared field by field. Paths follow the manifest layout down to the field the snapshot records, for example `spec.template.spec.containers[name=api].securityContext.runAsNonRoot`. List items with a name are addressed by name, and lists of plain strings (capabilities, topology keys) are compared as sets, so reordering is not drift. A repeated item name falls back to the item's position. ConfigMap and Secret keys are compared by name only (`data.LOG_LEVEL`); values are never collected.
 
 Before comparing, values are normalized:
 - **Object names:** a reference to a renamed object (an HPA's `scaleTargetRef.name`, a ConfigMap or Secret volume's source) goes back to its source name, looked up by kind and name.

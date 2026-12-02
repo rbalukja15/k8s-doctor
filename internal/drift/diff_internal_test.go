@@ -1,6 +1,7 @@
 package drift
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
@@ -109,5 +110,28 @@ func TestFieldSeverity(t *testing.T) {
 		if got := fieldSeverity("Deployment", path); got != want {
 			t.Errorf("%s: %v, want %v", path, got, want)
 		}
+	}
+}
+
+// A reordered string list is not drift; a repeated item name keeps both
+// items, so a difference in either shows.
+func TestFlattenLists(t *testing.T) {
+	flat := func(v any) map[string]string {
+		out := map[string]string{}
+		flatten(out, "x", v, func(s string) string { return s })
+		return out
+	}
+	a, b := flat([]any{"ALL", "NET_RAW"}), flat([]any{"NET_RAW", "ALL"})
+	if fmt.Sprint(a) != fmt.Sprint(b) {
+		t.Errorf("reordered strings: %v vs %v", a, b)
+	}
+	env := func(first string) map[string]string {
+		return flat([]any{
+			map[string]any{"name": "MODE", "sourceType": first},
+			map[string]any{"name": "MODE", "sourceType": "value"},
+		})
+	}
+	if fmt.Sprint(env("value")) == fmt.Sprint(env("secret")) {
+		t.Errorf("a difference in a repeated name was hidden: %v", env("secret"))
 	}
 }
