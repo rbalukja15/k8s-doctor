@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,12 +98,23 @@ findings: []
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The counts depend on the copied pdb-missing/positive snapshot giving
+	// exactly web, cache and search.
 	// wrong: 2 TP, 1 FN (nope), 1 FP (search). mislabeled: 3 FP.
 	if rep.Total != (eval.Counts{TP: 2, FP: 4, FN: 1}) {
 		t.Errorf("total %+v", rep.Total)
 	}
 	if rep.Quiet != 1 || rep.Noisy != 1 || rep.FalsePositiveRate() != 1 {
 		t.Errorf("quiet %d, noisy %d", rep.Quiet, rep.Noisy)
+	}
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"falsePositiveRate":1`, `"name":"availability"`, `"precision":0.3333333333333333`, `"recall":0.6666666666666666`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("JSON lacks %s:\n%s", want, raw)
+		}
 	}
 	var out bytes.Buffer
 	if err := rep.WriteText(&out); err != nil {

@@ -4,6 +4,7 @@
 package eval
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -26,6 +27,18 @@ func (c *Counts) add(o Counts) {
 	c.TP += o.TP
 	c.FP += o.FP
 	c.FN += o.FN
+}
+
+// MarshalJSON adds precision and recall to the counts, so JSON readers
+// get the same numbers as the text report.
+func (c Counts) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		TP        int     `json:"tp"`
+		FP        int     `json:"fp"`
+		FN        int     `json:"fn"`
+		Precision float64 `json:"precision"`
+		Recall    float64 `json:"recall"`
+	}{c.TP, c.FP, c.FN, c.Precision(), c.Recall()})
 }
 
 // Precision is TP / (TP + FP), or 1 when nothing was reported.
@@ -52,6 +65,21 @@ type Category struct {
 	Counts
 }
 
+// MarshalJSON keeps the category's own fields, which the embedded
+// Counts.MarshalJSON would otherwise replace.
+func (c Category) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Name      string  `json:"name"`
+		Rules     int     `json:"rules"`
+		Fixtures  int     `json:"fixtures"`
+		TP        int     `json:"tp"`
+		FP        int     `json:"fp"`
+		FN        int     `json:"fn"`
+		Precision float64 `json:"precision"`
+		Recall    float64 `json:"recall"`
+	}{c.Name, c.Rules, c.Fixtures, c.TP, c.FP, c.FN, c.Precision(), c.Recall()})
+}
+
 // Mismatch is one finding that did not match its fixture.
 type Mismatch struct {
 	Fixture string    `json:"fixture"`
@@ -65,8 +93,10 @@ type Report struct {
 	Total      Counts     `json:"total"`
 	// Quiet counts clean and near-miss fixtures, and Noisy those of them
 	// with at least one unexpected finding.
-	Quiet      int        `json:"quiet"`
-	Noisy      int        `json:"noisy"`
+	Quiet int `json:"quiet"`
+	Noisy int `json:"noisy"`
+	// FPRate is FalsePositiveRate, for JSON readers.
+	FPRate     float64    `json:"falsePositiveRate"`
 	Mismatches []Mismatch `json:"mismatches"`
 }
 
@@ -189,6 +219,7 @@ func Run(root string, reg *rules.Registry) (*Report, error) {
 		x.rep.Categories = append(x.rep.Categories, *c)
 	}
 	sort.Slice(x.rep.Categories, func(i, j int) bool { return x.rep.Categories[i].Name < x.rep.Categories[j].Name })
+	x.rep.FPRate = x.rep.FalsePositiveRate()
 	if x.rep.Mismatches == nil {
 		x.rep.Mismatches = []Mismatch{}
 	}
