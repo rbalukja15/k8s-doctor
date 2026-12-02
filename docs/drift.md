@@ -65,4 +65,4 @@ Allowlist entries are field-path globs, optionally limited to one kind with `Kin
 
 - Ingress, NetworkPolicy and KongPlugin are not in the snapshot until #43. They take part in matching and diffing once they are.
 - The HTML report's drift section waits for the HTML report (#19), and per-target drift in the v2 report for #41.
-- `make eval` is still a stub (#21); the drift fixtures are ready for it to score.
+- `make eval` scores the drift fixtures as the `drift` category ([evaluation.md](evaluation.md)).
