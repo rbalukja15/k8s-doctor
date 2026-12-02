@@ -24,6 +24,9 @@ the target, which points at the base object.
 Exit codes are the same as for check, but --fail-on defaults to medium,
 so an object missing from one overlay fails the run.
 
+Env var and ConfigMap or Secret values are not collected, so only a name
+one overlay lacks is drift, not a different value.
+
 Flags:
 `
 
