@@ -34,6 +34,8 @@ func TestGlob(t *testing.T) {
 		{"spec.template.spec.containers[*].image", "Deployment", "spec.template.spec.containers[name=a].image", true},
 		{"spec.template.spec.containers*.image", "Deployment", "spec.template.spec.containers[name=a].image", false},
 		{"spec.template.spec.containers**.image", "Deployment", "spec.template.spec.containers[name=a].image", true},
+		{"**.resources.**", "Deployment", "spec.template.spec.containers[name=a].env[name=app.resources.mode].source", false},
+		{"**.resources", "Deployment", "spec.template.spec.containers[name=a].env[name=x.resources]", false},
 		{"metadata.labels[app.kubernetes.io/name]", "Service", "metadata.labels[app.kubernetes.io/name]", true},
 		{"metadata.labels.*", "Service", "metadata.labels[app.kubernetes.io/name]", false},
 		{"HorizontalPodAutoscaler:spec.maxReplicas", "HorizontalPodAutoscaler", "spec.maxReplicas", true},

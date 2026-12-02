@@ -96,7 +96,10 @@ func parseGlob(p string) (glob, error) {
 	for i := 0; i < len(p); i++ {
 		switch {
 		case strings.HasPrefix(p[i:], "**"):
-			b.WriteString(".*")
+			// Any run of segments, taking a bracketed segment whole, so
+			// **.resources.** cannot match inside an item name such as
+			// env[name=app.resources.mode].
+			b.WriteString(`(?:[^\[\]]|\[[^\]]*\])*`)
 			i++
 		case p[i] == '*':
 			b.WriteString(`[^.\[]*`)
