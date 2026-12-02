@@ -6,7 +6,7 @@ Detection quality is measured, not eyeballed. `make eval` runs the rule engine o
 - the false-positive rate on clean and near-miss fixtures: the share of them with at least one unexpected finding
 - every missing or unexpected finding, by fixture
 
-It runs offline: no cluster, no network and no LLM. Manifest fixtures are built in-process with kustomize. `go run ./cmd/eval -json` prints the same numbers as JSON, and `-strict` exits 1 on any mismatch.
+It runs offline: no cluster, no network and no LLM. Manifest fixtures are built in-process with kustomize. `make eval` exits 1 on any mismatch, so it also works as a gate. `go run ./cmd/eval -json` prints the same numbers as JSON.
 
 ## How findings are counted
 
