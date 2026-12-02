@@ -174,3 +174,32 @@ func TestDiffReferencesByNamespace(t *testing.T) {
 		}
 	}
 }
+
+// Two overlays in folders with the same name are labeled by path, so
+// messages and missing-object IDs tell them apart, and the folder name is
+// not treated as a hostname token.
+func TestDiffSameFolderName(t *testing.T) {
+	snap := func(path, svc, host string) *snapshot.Snapshot {
+		return &snapshot.Snapshot{
+			Mode:   snapshot.ModeManifest,
+			Source: snapshot.Source{Path: path, Overlay: &snapshot.Overlay{Name: "app", Origins: map[string]string{"Service/shop/web": svc}}},
+			Spec: snapshot.Spec{Services: []snapshot.Service{{
+				ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web", Labels: map[string]string{"host": host}},
+			}}},
+		}
+	}
+	f := diff(t, snap("envs/staging/app", "web", "app.example.com"), snap("envs/prod/app", "frontend", "app.example.com"), defaults(t))
+	if len(f) != 2 || f[0].ID == f[1].ID {
+		t.Fatalf("findings:\n%s\nwant two missing-object findings with distinct IDs", describe(f))
+	}
+	for _, x := range f {
+		if !strings.Contains(x.Message, "envs/staging/app") || !strings.Contains(x.Message, "envs/prod/app") {
+			t.Errorf("message %q does not name both paths", x.Message)
+		}
+	}
+	// Hostnames that differ only by the shared folder name are real drift.
+	f = diff(t, snap("envs/staging/app", "web", "app.example.com"), snap("envs/prod/app", "web", "app.example.org"), defaults(t))
+	if len(f) != 1 {
+		t.Errorf("findings:\n%s\nwant the host label difference", describe(f))
+	}
+}

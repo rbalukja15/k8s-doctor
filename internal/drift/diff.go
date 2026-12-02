@@ -143,6 +143,13 @@ func imageRepo(image string) string {
 // that differ between matched objects. Findings point at the target.
 func Diff(base, target *snapshot.Snapshot, o Options) ([]rules.Finding, error) {
 	baseName, targetName := overlayName(base), overlayName(target)
+	hostnames := o.hostnames
+	if baseName == targetName {
+		// Same folder name (envs/staging/app and envs/prod/app): label by
+		// path, and there is no overlay token to normalize in hostnames.
+		baseName, targetName = base.Source.Path, target.Source.Path
+		hostnames = false
+	}
 	m := Match(base, target)
 	out := m.Findings(baseName, targetName)
 	bObj, err := objects(base)
@@ -153,7 +160,7 @@ func Diff(base, target *snapshot.Snapshot, o Options) ([]rules.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	bNorm, tNorm := newNormalizer(base, o.hostnames), newNormalizer(target, o.hostnames)
+	bNorm, tNorm := newNormalizer(base, hostnames), newNormalizer(target, hostnames)
 	for _, p := range m.Pairs {
 		bf := bNorm.fields(p.Base, bObj[p.Base.String()])
 		tf := tNorm.fields(p.Target, tObj[p.Target.String()])
