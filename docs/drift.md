@@ -17,7 +17,7 @@ Matched objects are compared field by field. Paths follow the manifest layout do
 Before comparing, values are normalized:
 - **Object names:** a reference to a renamed object (an HPA's `scaleTargetRef.name`, a ConfigMap or Secret volume's source) goes back to its source name, looked up by kind and name.
 - **Namespace:** a value that is exactly the overlay's namespace becomes `{namespace}`.
-- **Overlay name:** with the `hostnames` preset, the overlay's name becomes `{overlay}` where it is a whole part of a DNS label inside a hostname, so `acme.shop.example.com` and `api-acme.shop.example.com` normalize. A bare `staging`, or `staging` in a URL path or image repository, is a real value and still shows as drift.
+- **Overlay name:** with the `hostnames` preset, the overlay's name becomes `{overlay}` where it is a whole part of a DNS label inside a hostname, so `acme.shop.example.com` and `api-acme.shop.example.com` normalize. A bare `staging`, or `staging` in a URL path or image repository, is a real value and still shows as drift. The overlay name is its folder name, so when both overlays have the same folder name (`envs/staging/app` and `envs/prod/app`) there is no name to tell them apart: they are labeled by path and the `hostnames` preset is skipped, so hostnames that differ by environment show as drift. Allowlist them, or name the overlay folders after the environment or tenant.
 
 Findings print both values. The snapshot holds no env values or annotations, so a literal credential cannot reach a finding today; when env values arrive (#44), values of secret-looking names will be masked.
 
