@@ -61,7 +61,15 @@ type Object struct {
 
 // Match pairs the objects of two manifest snapshots by identity.
 func Match(base, target *snapshot.Snapshot) Matches {
-	b, t := identities(base), identities(target)
+	bRefs, bIDs := sourceIdentities(base)
+	tRefs, tIDs := sourceIdentities(target)
+	// A kind and source name that repeats in either overlay is told apart
+	// by namespace in both, so the two overlays use the same identities.
+	repeated := repeats(bIDs)
+	for id := range repeats(tIDs) {
+		repeated[id] = true
+	}
+	b, t := identities(bRefs, bIDs, repeated), identities(tRefs, tIDs, repeated)
 	var m Matches
 	for _, id := range sortedKeys(b) {
 		if ref, ok := t[id]; ok {
@@ -104,15 +112,15 @@ func (m Matches) Findings(baseName, targetName string) []rules.Finding {
 	return out
 }
 
-// identities indexes every object in a snapshot by identity.
-func identities(s *snapshot.Snapshot) map[Identity]snapshot.ResourceRef {
+// sourceIdentities lists every object in a snapshot with its identity
+// before namespaces are considered.
+func sourceIdentities(s *snapshot.Snapshot) ([]snapshot.ResourceRef, []Identity) {
 	var origins map[string]string
 	var namespace string
 	if o := s.Source.Overlay; o != nil {
 		origins, namespace = o.Origins, o.Namespace
 	}
 	refs := objectRefs(&s.Spec)
-	count := map[Identity]int{}
 	ids := make([]Identity, len(refs))
 	for i, r := range refs {
 		name := r.Name
@@ -125,11 +133,32 @@ func identities(s *snapshot.Snapshot) map[Identity]snapshot.ResourceRef {
 			name = overlayNamespace
 		}
 		ids[i] = Identity{Kind: r.Kind, Name: name}
-		count[ids[i]]++
 	}
+	return refs, ids
+}
+
+// repeats returns the identities that occur more than once.
+func repeats(ids []Identity) map[Identity]bool {
+	count := map[Identity]int{}
+	for _, id := range ids {
+		count[id]++
+	}
+	out := map[Identity]bool{}
+	for id, n := range count {
+		if n > 1 {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// identities indexes objects by identity, adding the namespace to the
+// identities in repeated.
+func identities(refs []snapshot.ResourceRef, ids []Identity, repeated map[Identity]bool) map[Identity]snapshot.ResourceRef {
+	ids = slices.Clone(ids)
 	nsCount := map[Identity]int{}
 	for i, r := range refs {
-		if count[ids[i]] > 1 {
+		if repeated[ids[i]] {
 			ids[i].Namespace = r.Namespace
 			nsCount[ids[i]]++
 		}

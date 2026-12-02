@@ -155,8 +155,8 @@ func Diff(base, target *snapshot.Snapshot, o Options) ([]rules.Finding, error) {
 	}
 	bNorm, tNorm := newNormalizer(base, o.hostnames), newNormalizer(target, o.hostnames)
 	for _, p := range m.Pairs {
-		bf := bNorm.fields(p.Base.Kind, bObj[p.Base.String()])
-		tf := tNorm.fields(p.Target.Kind, tObj[p.Target.String()])
+		bf := bNorm.fields(p.Base, bObj[p.Base.String()])
+		tf := tNorm.fields(p.Target, tObj[p.Target.String()])
 		for _, path := range unionKeys(bf, tf) {
 			bv, tv := valueOr(bf, path), valueOr(tf, path)
 			if bv == tv || o.allowed(p.Identity.Kind, path, bv, tv) {
@@ -179,13 +179,15 @@ func Diff(base, target *snapshot.Snapshot, o Options) ([]rules.Finding, error) {
 	return out, nil
 }
 
+// securityField matches a path with a security setting as a whole
+// segment, so a container or volume named after one does not count.
+var securityField = regexp.MustCompile(`(^|\.)(securityContext|privileged|hostNetwork|hostPID|hostIPC|hostPath|allowPrivilegeEscalation)($|[.\[])`)
+
 // fieldSeverity ranks security settings above config and env differences,
 // and those above everything else.
 func fieldSeverity(kind, path string) rules.Severity {
-	for _, s := range []string{"securityContext", "privileged", "hostNetwork", "hostPID", "hostIPC", "hostPath", "allowPrivilegeEscalation"} {
-		if strings.Contains(path, s) {
-			return rules.SeverityHigh
-		}
+	if securityField.MatchString(path) {
+		return rules.SeverityHigh
 	}
 	if strings.Contains(path, ".env[") || ((kind == "ConfigMap" || kind == "Secret") && strings.HasPrefix(path, "data")) {
 		return rules.SeverityMedium
@@ -203,8 +205,8 @@ func overlayName(s *snapshot.Snapshot) string {
 // normalizer rewrites values so that what kustomize or the overlay changed
 // on purpose compares equal.
 type normalizer struct {
-	// renamed maps "Kind/name" of a renamed object to its source name, for
-	// the fields that reference another object.
+	// renamed maps the ref ("Kind/namespace/name") of a renamed object to
+	// its source name, for the fields that reference another object.
 	renamed   map[string]string
 	namespace string
 	// host replaces the overlay name inside hostnames (the hostnames preset).
@@ -212,16 +214,12 @@ type normalizer struct {
 }
 
 func newNormalizer(s *snapshot.Snapshot, hostnames bool) *normalizer {
-	n := &normalizer{renamed: map[string]string{}, host: func(v string) string { return v }}
+	n := &normalizer{host: func(v string) string { return v }}
 	o := s.Source.Overlay
 	if o == nil {
 		return n
 	}
-	for ref, orig := range o.Origins {
-		if r, err := snapshot.ParseResourceRef(ref); err == nil {
-			n.renamed[r.Kind+"/"+r.Name] = orig
-		}
-	}
+	n.renamed = o.Origins
 	n.namespace = o.Namespace
 	if hostnames && o.Name != "" {
 		n.host = hostnameNormalizer(o.Name)
@@ -277,13 +275,16 @@ var references = []struct {
 	}},
 }
 
-// fields flattens an object and rewrites references to renamed objects.
-func (n *normalizer) fields(kind string, obj map[string]any) map[string]string {
+// fields flattens an object and rewrites references to renamed objects in
+// the object's own namespace.
+func (n *normalizer) fields(ref snapshot.ResourceRef, obj map[string]any) map[string]string {
+	kind := ref.Kind
 	out := fields(kind, obj, n.value)
 	for path, v := range out {
 		for _, r := range references {
 			if m := r.name.FindStringSubmatch(path); m != nil {
-				if orig, ok := n.renamed[r.kind(out, m[1])+"/"+v]; ok {
+				target := snapshot.ResourceRef{Kind: r.kind(out, m[1]), Namespace: ref.Namespace, Name: v}
+				if orig, ok := n.renamed[target.String()]; ok {
 					out[path] = orig
 				}
 			}

@@ -27,6 +27,8 @@ Each remaining difference is a `drift-field` finding on the target object, with 
 | medium | env and config key differences |
 | low | anything else |
 
+Values of env vars and of ConfigMap and Secret keys are never collected, so a different `DATABASE_URL` or `LOG_LEVEL` value between overlays gives no finding; only a key one overlay lacks does.
+
 ## Expected differences
 
 ```yaml

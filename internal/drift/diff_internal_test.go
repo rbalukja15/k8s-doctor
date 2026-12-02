@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
+	"github.com/rbalukja15/k8s-doctor/internal/rules"
 )
 
 func TestImageRepo(t *testing.T) {
@@ -92,3 +93,19 @@ func TestHostnameToken(t *testing.T) {
 }
 
 func configWith(presets ...string) config.Drift { return config.Drift{Presets: &presets} }
+
+func TestFieldSeverity(t *testing.T) {
+	for path, want := range map[string]rules.Severity{
+		"spec.template.spec.securityContext.runAsNonRoot":                    rules.SeverityHigh,
+		"spec.template.spec.containers[name=api].securityContext.privileged": rules.SeverityHigh,
+		"spec.template.spec.volumes[name=data].hostPath":                     rules.SeverityHigh,
+		"spec.template.spec.hostNetwork":                                     rules.SeverityHigh,
+		"spec.template.spec.containers[name=securityContext-proxy].image":    rules.SeverityLow,
+		"spec.template.spec.volumes[name=hostPath-cache].type":               rules.SeverityLow,
+		"spec.template.spec.containers[name=api].env[name=LOG_LEVEL]":        rules.SeverityMedium,
+	} {
+		if got := fieldSeverity("Deployment", path); got != want {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}

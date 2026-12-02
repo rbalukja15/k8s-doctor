@@ -144,3 +144,16 @@ func TestMissingFindingIDsBySide(t *testing.T) {
 		t.Errorf("findings %+v: want two with distinct IDs", fs)
 	}
 }
+
+// A name repeated across namespaces in one overlay only still pairs with
+// the other overlay's single object in the same namespace.
+func TestMatchRepeatInOneOverlay(t *testing.T) {
+	base := overlaySnapshot("", nil, snapshot.Spec{Services: []snapshot.Service{
+		{ObjectMeta: meta("a", "api")}, {ObjectMeta: meta("b", "api")},
+	}})
+	target := overlaySnapshot("", nil, snapshot.Spec{Services: []snapshot.Service{{ObjectMeta: meta("a", "api")}}})
+	m := drift.Match(base, target)
+	if len(m.Pairs) != 1 || m.Pairs[0].Base.Namespace != "a" || len(m.OnlyInBase) != 1 || m.OnlyInBase[0].Ref.Namespace != "b" || len(m.OnlyInTarget) != 0 {
+		t.Errorf("pairs %s, only in base %v, only in target %v; want api in a paired and api in b missing", identities(m.Pairs), m.OnlyInBase, m.OnlyInTarget)
+	}
+}

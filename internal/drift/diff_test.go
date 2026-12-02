@@ -147,3 +147,30 @@ func TestNewOptionsRejectsUnknownPreset(t *testing.T) {
 		t.Errorf("err = %v, want unknown preset replica", err)
 	}
 }
+
+// A scaleTargetRef resolves to the source name of the workload in the
+// HPA's own namespace, even when another namespace has a workload with the
+// same built name and a different source name.
+func TestDiffReferencesByNamespace(t *testing.T) {
+	snap := func(prefix string) *snapshot.Snapshot {
+		origins := map[string]string{
+			"Deployment/a/" + prefix + "web":              "web",
+			"Deployment/b/" + prefix + "web":              "api",
+			"HorizontalPodAutoscaler/a/" + prefix + "web": "web",
+		}
+		return &snapshot.Snapshot{
+			Mode:   snapshot.ModeManifest,
+			Source: snapshot.Source{Overlay: &snapshot.Overlay{Name: prefix, Origins: origins}},
+			Spec: snapshot.Spec{HorizontalPodAutoscalers: []snapshot.HorizontalPodAutoscaler{{
+				ObjectMeta:  snapshot.ObjectMeta{Namespace: "a", Name: prefix + "web"},
+				TargetRef:   snapshot.ScaleTargetRef{Kind: "Deployment", Name: prefix + "web"},
+				MaxReplicas: 3,
+			}}},
+		}
+	}
+	for range 20 { // map order decided the old result
+		if f := diff(t, snap("x-"), snap("y-"), defaults(t)); len(f) != 0 {
+			t.Fatalf("findings:\n%s\nwant none", describe(f))
+		}
+	}
+}
