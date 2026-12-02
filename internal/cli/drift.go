@@ -18,7 +18,8 @@ const driftUsage = `Usage: k8s-doctor drift --base <dir> --target <dir> [flags]
 Compare two kustomize overlays of the same application, such as two
 environments or two tenants, and report what differs beyond the expected
 differences in the drift section of the config (see docs/drift.md).
-Findings point at objects in the target.
+Findings point at objects in the target, except an object missing from
+the target, which points at the base object.
 
 Exit codes are the same as for check, but --fail-on defaults to medium,
 so an object missing from one overlay fails the run.

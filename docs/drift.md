@@ -6,7 +6,7 @@ Drift compares two kustomize overlays of the same application and reports what d
 
 Objects are paired on their kind plus the name they have in their source file. The manifest collector records that name as `source.overlay.origins` in the snapshot, working back from the built name with the `namePrefix` and `nameSuffix` of every kustomization the overlay includes and the generator hashes on ConfigMaps and Secrets. The overlay's own Namespace object matches whatever it is called.
 
-An object in one overlay only is a `drift-resource-missing` finding (medium) on the overlay that has it.
+An object in one overlay only is a `drift-resource-missing` finding (medium) on the overlay that has it, so an object the target lacks points at the base object; `evidence.onlyIn` names that overlay. All other findings point at the target.
 
 ## Field differences
 

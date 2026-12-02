@@ -81,7 +81,7 @@ $ k8s-doctor drift --base overlays/staging --target overlays/prod/tenant/acme
 $ k8s-doctor drift --base overlays/prod/tenant/acme --target overlays/prod/tenant/globex --format json
 ```
 
-`drift` builds two kustomize overlays with the manifest collector and reports what differs between them beyond the differences the `drift` section of the config expects ([drift.md](drift.md)). It works the same for two environments and for two tenants. Findings point at objects in the target.
+`drift` builds two kustomize overlays with the manifest collector and reports what differs between them beyond the differences the `drift` section of the config expects ([drift.md](drift.md)). It works the same for two environments and for two tenants. Findings point at objects in the target, except an object the target lacks, which points at the base object.
 
 It takes `--base` and `--target` (both required), plus `--config`, `--format`, `--report`, `--fail-on`, `--color` and `--explain` with the same meaning as for `check`. The exit codes are the same too, but `--fail-on` defaults to `medium`, so an object missing from one overlay or a config key difference fails the run; pass `--fail-on high` to fail on security differences only. Only the `drift` section of the config applies: per-rule settings under `rules` are for `check`, and naming a drift rule there is an error. Accept a difference with `drift.allowlist` instead. `--base` and `--target` must be different directories, symlinks included. The JSON report has a `drift` object with the `path` and `overlay` name of each side, `input` describes the target, and `rules` lists the two drift rules.
 

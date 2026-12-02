@@ -79,14 +79,16 @@ func Match(base, target *snapshot.Snapshot) Matches {
 }
 
 // Findings reports every object that exists in one overlay only, against
-// the overlay that has it. baseName and targetName label the overlays.
+// the overlay that has it: a base-only object's Resource is in the base. baseName and targetName label the overlays.
 func (m Matches) Findings(baseName, targetName string) []rules.Finding {
 	var out []rules.Finding
 	add := func(o Object, in, missing string) {
 		out = append(out, rules.Finding{
-			ID:        rules.FindingID(RuleResourceMissing, o.Ref, "metadata.name"),
+			// The ID includes the side, since a base-only and a target-only
+			// object can share a built name.
+			ID:        rules.FindingID(RuleResourceMissing, o.Ref, "metadata.name@"+in),
 			RuleID:    RuleResourceMissing,
-			Severity:  rules.SeverityMedium,
+			Severity:  SeverityResourceMissing,
 			Resource:  o.Ref,
 			FieldPath: "metadata.name",
 			Message:   fmt.Sprintf("%s %s exists only in %s, not in %s", o.Identity.Kind, o.Identity.Name, in, missing),

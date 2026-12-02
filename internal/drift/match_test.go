@@ -131,3 +131,16 @@ func TestMatchAmbiguousIdentity(t *testing.T) {
 		t.Errorf("pairs %s, only in base %v, only in target %v; want both services paired", identities(m.Pairs), m.OnlyInBase, m.OnlyInTarget)
 	}
 }
+
+// A base-only and a target-only object with one built name but different
+// source names give two findings with different IDs.
+func TestMissingFindingIDsBySide(t *testing.T) {
+	base := overlaySnapshot("shop", map[string]string{"Service/shop/web": "web"},
+		snapshot.Spec{Services: []snapshot.Service{{ObjectMeta: meta("shop", "web")}}})
+	target := overlaySnapshot("shop", map[string]string{"Service/shop/web": "frontend"},
+		snapshot.Spec{Services: []snapshot.Service{{ObjectMeta: meta("shop", "web")}}})
+	fs := drift.Match(base, target).Findings("a", "b")
+	if len(fs) != 2 || fs[0].ID == fs[1].ID {
+		t.Errorf("findings %+v: want two with distinct IDs", fs)
+	}
+}

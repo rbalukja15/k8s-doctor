@@ -190,7 +190,7 @@ func fieldSeverity(kind, path string) rules.Severity {
 	if strings.Contains(path, ".env[") || ((kind == "ConfigMap" || kind == "Secret") && strings.HasPrefix(path, "data")) {
 		return rules.SeverityMedium
 	}
-	return rules.SeverityLow
+	return SeverityField
 }
 
 func overlayName(s *snapshot.Snapshot) string {
