@@ -1,0 +1,134 @@
+package report
+
+import (
+	_ "embed"
+	"fmt"
+	"html/template"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/rbalukja15/k8s-doctor/internal/rules"
+	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
+)
+
+//go:embed report.html.tmpl
+var htmlTemplate string
+
+var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{
+	"upper": strings.ToUpper,
+}).Parse(htmlTemplate))
+
+// htmlView is what the template renders: the report reshaped into
+// sections, with nothing the JSON report does not already hold.
+type htmlView struct {
+	R          *Report
+	Title      string
+	Source     string
+	Tiles      []htmlTile
+	Groups     []htmlGroup
+	Severities []htmlSeverity
+	NotRun     []RuleStatus
+}
+
+type htmlTile struct {
+	Severity string
+	Count    int
+}
+
+type htmlGroup struct {
+	Group
+	Findings []htmlFinding
+}
+
+type htmlSeverity struct {
+	Severity string
+	Findings []htmlFinding
+}
+
+type htmlFinding struct {
+	Finding
+	Anchor   string
+	Resource string
+	Evidence []htmlEvidence
+}
+
+type htmlEvidence struct {
+	Key, Value string
+}
+
+// WriteHTML renders the report as one self-contained HTML page: summary
+// counts, root-cause groups, findings from most to least severe, and the
+// rules that did not run. CSS is inline and the page makes no external
+// requests, so it can be attached to a ticket or opened offline.
+func (r *Report) WriteHTML(w io.Writer) error {
+	return htmlTmpl.Execute(w, r.htmlView())
+}
+
+func (r *Report) htmlView() htmlView {
+	v := htmlView{R: r}
+
+	source := r.Input.Path
+	if r.Input.Mode == snapshot.ModeCluster {
+		source = r.Input.Cluster
+	}
+	if r.Input.Overlay != "" {
+		source += " (overlay " + r.Input.Overlay + ")"
+	}
+	v.Source = source
+	v.Title = "k8s-doctor report"
+	if source != "" {
+		v.Title += " · " + source
+	}
+	if d := r.Drift; d != nil {
+		v.Title = fmt.Sprintf("k8s-doctor drift · %s → %s", d.Base.label(), d.Target.label())
+	}
+
+	for _, s := range rules.Severities() {
+		v.Tiles = append(v.Tiles, htmlTile{Severity: s.String(), Count: r.Summary.BySeverity[s.String()]})
+	}
+
+	byID := map[string]htmlFinding{}
+	bySeverity := map[rules.Severity][]htmlFinding{}
+	for i, f := range r.Findings {
+		hf := htmlFinding{
+			Finding:  f,
+			Anchor:   fmt.Sprintf("finding-%d", i+1),
+			Resource: f.Resource.String(),
+		}
+		keys := make([]string, 0, len(f.Evidence))
+		for k := range f.Evidence {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			hf.Evidence = append(hf.Evidence, htmlEvidence{Key: k, Value: f.Evidence[k]})
+		}
+		if _, dup := byID[f.ID]; !dup {
+			byID[f.ID] = hf
+		}
+		bySeverity[f.Severity] = append(bySeverity[f.Severity], hf)
+	}
+	for _, s := range rules.Severities() {
+		if fs := bySeverity[s]; len(fs) > 0 {
+			v.Severities = append(v.Severities, htmlSeverity{Severity: s.String(), Findings: fs})
+		}
+	}
+
+	for _, g := range r.Groups {
+		hg := htmlGroup{Group: g}
+		for _, id := range g.FindingIDs {
+			if f, ok := byID[id]; ok {
+				hg.Findings = append(hg.Findings, f)
+			}
+		}
+		v.Groups = append(v.Groups, hg)
+	}
+
+	for _, rs := range r.Rules {
+		if rs.Status == StatusNotRun {
+			v.NotRun = append(v.NotRun, rs)
+		}
+	}
+	return v
+}

@@ -1,0 +1,180 @@
+package report_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"html"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rbalukja15/k8s-doctor/internal/config"
+	"github.com/rbalukja15/k8s-doctor/internal/fixtures"
+	"github.com/rbalukja15/k8s-doctor/internal/report"
+	"github.com/rbalukja15/k8s-doctor/internal/rules"
+	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
+)
+
+func renderHTML(t *testing.T, r *report.Report) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := r.WriteHTML(&buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+// externalRef matches anything that would make the page fetch another
+// resource when opened.
+var externalRef = regexp.MustCompile(`(?i)<script|<link|<img|<iframe|@import|url\(|\ssrc=|https?://`)
+
+var findingID = regexp.MustCompile(`data-finding-id="([^"]*)"`)
+
+// TestHTMLForEveryFixture renders every fixture and checks the page is
+// self-contained, lists every finding once, and ranks them most severe
+// first.
+func TestHTMLForEveryFixture(t *testing.T) {
+	all, err := fixtures.Discover("../../fixtures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := 0
+	for _, f := range all {
+		snap, err := f.Snapshot()
+		if err != nil {
+			continue
+		}
+		r := build(t, snap, nil)
+		out := renderHTML(t, r)
+		rendered++
+		if m := externalRef.FindString(out); m != "" {
+			t.Errorf("%s: HTML is not self-contained, found %q", f.Name, m)
+		}
+		var got []string
+		for _, m := range findingID.FindAllStringSubmatch(out, -1) {
+			got = append(got, html.UnescapeString(m[1]))
+		}
+		if len(got) != len(r.Findings) {
+			t.Fatalf("%s: HTML lists %d findings, report has %d", f.Name, len(got), len(r.Findings))
+		}
+		last := rules.SeverityCritical + 1
+		for i, id := range got {
+			if id != r.Findings[i].ID {
+				t.Errorf("%s: finding %d is %q, want %q", f.Name, i, id, r.Findings[i].ID)
+			}
+			if s := r.Findings[i].Severity; s > last {
+				t.Errorf("%s: %s (%s) comes after a less severe finding", f.Name, id, s)
+			} else {
+				last = s
+			}
+		}
+	}
+	if rendered == 0 {
+		t.Fatal("no fixtures rendered")
+	}
+}
+
+// TestHTMLFromJSON checks the page renders the same from a report read back
+// from its JSON as from the in-memory report, so the JSON stays the single
+// source of truth.
+func TestHTMLFromJSON(t *testing.T) {
+	snap, err := snapshot.Load("../../fixtures/probe-liveness-missing/positive/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	r := build(t, snap, &config.Config{Rules: map[string]config.RuleConfig{"image-tag-mutable": {Enabled: &off}}})
+	var buf bytes.Buffer
+	if err := r.WriteJSON(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	want := renderHTML(t, r)
+	if got := renderHTML(t, &decoded); got != want {
+		t.Error("HTML rendered from the JSON report differs from the in-memory one")
+	}
+	for _, s := range []string{"Not run", "image-tag-mutable", "disabled in config", "Why it matters", "Kubernetes never restarts it", "probe-liveness-missing"} {
+		if !strings.Contains(want, s) {
+			t.Errorf("HTML is missing %q", s)
+		}
+	}
+}
+
+func TestHTMLClean(t *testing.T) {
+	snap, err := snapshot.Load("../../fixtures/clean/well-configured/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := renderHTML(t, build(t, snap, nil))
+	if !strings.Contains(out, "No findings.") || strings.Contains(out, "data-finding-id") {
+		t.Errorf("clean report HTML:\n%s", out)
+	}
+}
+
+// TestHTMLEscapes feeds markup through every user-controlled field.
+func TestHTMLEscapes(t *testing.T) {
+	const evil = `<script>alert(1)</script>`
+	r := &report.Report{
+		SchemaVersion: report.SchemaVersion,
+		Tool:          report.Tool{Name: "k8s-doctor", Version: "test"},
+		GeneratedAt:   time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC),
+		Input:         report.Input{Mode: snapshot.ModeManifest, Path: evil},
+		Summary:       report.Summary{Total: 1, BySeverity: map[string]int{"high": 1}},
+		Findings: []report.Finding{{
+			Finding: rules.Finding{
+				ID: `x" onmouseover="alert(1)`, RuleID: "r", Severity: rules.SeverityHigh,
+				Resource:  snapshot.ResourceRef{Kind: "Deployment", Namespace: "acme", Name: evil},
+				FieldPath: evil, Message: evil, Evidence: map[string]string{evil: evil},
+			},
+			Explanation: report.Explanation{Text: evil, Source: report.SourceRule},
+		}},
+		Groups: []report.Group{{ID: "g", Title: evil, Severity: rules.SeverityHigh, FindingIDs: []string{`x" onmouseover="alert(1)`}, Narrative: evil}},
+	}
+	out := renderHTML(t, r)
+	if strings.Contains(out, "<script") || strings.Contains(out, `" onmouseover=`) {
+		t.Errorf("markup was not escaped:\n%s", out)
+	}
+}
+
+// TestHTMLGroups checks root-cause groups come before the findings and link
+// to them.
+func TestHTMLGroups(t *testing.T) {
+	snap, err := snapshot.Load("../../fixtures/image-tag-mutable/positive/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := build(t, snap, nil)
+	r.Groups = []report.Group{{
+		ID: "g1", Title: "Images are not pinned", Severity: r.Findings[0].Severity,
+		FindingIDs: []string{r.Findings[0].ID}, Narrative: "One base image tag drives these.",
+	}}
+	out := renderHTML(t, r)
+	g := strings.Index(out, "Root causes")
+	f := strings.Index(out, `data-finding-id=`)
+	if g < 0 || f < 0 || g > f {
+		t.Fatalf("root causes at %d, first finding at %d", g, f)
+	}
+	for _, s := range []string{"Images are not pinned", "One base image tag drives these.", `href="#finding-1"`, `id="finding-1"`} {
+		if !strings.Contains(out, s) {
+			t.Errorf("HTML is missing %q", s)
+		}
+	}
+}
+
+func TestHTMLDrift(t *testing.T) {
+	r := driftReport(t, "staging", "prod/tenant/acme")
+	out := renderHTML(t, r)
+	for _, s := range []string{"Overlay drift", "base", "target", "staging", "acme", "drift-resource-missing", "→"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("drift HTML is missing %q", s)
+		}
+	}
+	clean := renderHTML(t, driftReport(t, "prod/tenant/acme", "prod/tenant/globex"))
+	if !strings.Contains(clean, "No drift between the two overlays.") {
+		t.Error("clean drift HTML does not say there is no drift")
+	}
+}

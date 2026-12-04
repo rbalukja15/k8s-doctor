@@ -116,6 +116,21 @@ func TestJSONOutputAndReportFile(t *testing.T) {
 	}
 }
 
+func TestHTMLOutput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	code, out, errOut := run("check", "--snapshot", highFix, "--format", "html", "--report", path)
+	if code != cli.ExitFindingHigh {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	if !strings.HasPrefix(out, "<!doctype html>") || !strings.Contains(out, "image-pull-policy-stale") {
+		t.Fatalf("stdout is not the HTML report:\n%s", out)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !json.Valid(data) {
+		t.Fatalf("--report with html format should still write JSON: %v", err)
+	}
+}
+
 func TestTextReportFileStillJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.json")
 	code, out, _ := run("check", "--snapshot", clean, "--report", path)

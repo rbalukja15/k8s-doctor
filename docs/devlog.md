@@ -2,6 +2,14 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-04: HTML report
+
+- `--format html` on `check` and `drift` writes one page with severity counts, root-cause groups, the findings most severe first, and the rules that did not run. CSS is inline and there are no scripts or external requests, so the file works offline and as a ticket attachment.
+- It is a `html/template` over the report struct, so it renders the same from a report read back from JSON as from a fresh run; a test checks exactly that, and another feeds markup through every field to check it is escaped.
+- A test renders every fixture and checks each finding appears once, in severity order, with nothing that would load another resource.
+- Long field paths are unbreakable strings, and the first version scrolled sideways on a phone. Everything in the page now wraps anywhere.
+- Root-cause groups already render when present, so the page fills in once #17 produces them. Suggested patches get their block when #18 drafts them.
+
 ## 2026-12-02: Eval harness
 
 - `make eval` scores every rule and drift fixture offline and prints precision and recall per category, the false-positive rate on clean and near-miss fixtures, and each mismatch. A test runs it twice and checks the output is identical.
