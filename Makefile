@@ -55,8 +55,8 @@ test-kind: build $(BIN)/kind ## Run the cluster collector against a kind cluster
 	KIND=$(BIN)/kind K8S_DOCTOR=$(BIN)/k8s-doctor test/kind/run.sh
 
 .PHONY: eval
-eval: ## Measure detection precision/recall over fixtures (stub until #21)
-	@echo "make eval: not implemented yet (tracked in #21). 'make test' already runs every fixture."
+eval: ## Measure detection precision/recall over the fixtures, offline
+	go run ./cmd/eval -fixtures fixtures -strict
 
 .PHONY: demo
 demo: ## Diagnose a kind cluster with seeded problems (stub until #23)

@@ -2,6 +2,12 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-02: Eval harness
+
+- `make eval` scores every rule and drift fixture offline and prints precision and recall per category, the false-positive rate on clean and near-miss fixtures, and each mismatch. A test runs it twice and checks the output is identical.
+- Everything scores 1.00, which says little on its own: these are the fixtures the rules were written against. The harness earns its keep as fixtures come from real repositories, written before the rule that handles them.
+- The fixture count per category counts every fixture whose scope includes a rule of that category, so clean fixtures count for all of them. Counting only fixtures with findings hid how much near-miss coverage each category has.
+
 ## 2026-11-24: Drift 3/3: the drift command
 
 - `k8s-doctor drift --base <overlay> --target <overlay>` builds both overlays, matches and diffs them, and writes the same report as `check`, with a `drift` object naming the two sides. Exit codes and `--fail-on` work as for `check`, so a CI job can gate on drift the same way.

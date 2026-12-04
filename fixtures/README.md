@@ -1,6 +1,6 @@
 # Fixtures
 
-Labeled inputs with known expected findings. They are the ground truth for `make test` today and for `make eval` (#21).
+Labeled inputs with known expected findings. They are the ground truth for `make test` and for `make eval` ([evaluation](../docs/evaluation.md)).
 
 ## Layout
 
