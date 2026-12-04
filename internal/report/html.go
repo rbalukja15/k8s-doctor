@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -29,6 +30,16 @@ type htmlView struct {
 	Groups     []htmlGroup
 	Severities []htmlSeverity
 	NotRun     []RuleStatus
+	Filters    htmlFilters
+}
+
+// htmlFilters are the values the findings can be filtered on, each sorted
+// and listed once. Namespace "-" stands for cluster-scoped resources.
+type htmlFilters struct {
+	Severities []htmlTile
+	Namespaces []string
+	Kinds      []string
+	Rules      []string
 }
 
 type htmlTile struct {
@@ -48,9 +59,10 @@ type htmlSeverity struct {
 
 type htmlFinding struct {
 	Finding
-	Anchor   string
-	Resource string
-	Evidence []htmlEvidence
+	Anchor    string
+	Resource  string
+	Namespace string
+	Evidence  []htmlEvidence
 }
 
 type htmlEvidence struct {
@@ -92,16 +104,12 @@ func (r *Report) htmlView() htmlView {
 	bySeverity := map[rules.Severity][]htmlFinding{}
 	for i, f := range r.Findings {
 		hf := htmlFinding{
-			Finding:  f,
-			Anchor:   fmt.Sprintf("finding-%d", i+1),
-			Resource: f.Resource.String(),
+			Finding:   f,
+			Anchor:    fmt.Sprintf("finding-%d", i+1),
+			Resource:  f.Resource.String(),
+			Namespace: namespaceKey(f.Resource.Namespace),
 		}
-		keys := make([]string, 0, len(f.Evidence))
-		for k := range f.Evidence {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(f.Evidence)) {
 			hf.Evidence = append(hf.Evidence, htmlEvidence{Key: k, Value: f.Evidence[k]})
 		}
 		if _, dup := byID[f.ID]; !dup {
@@ -109,9 +117,19 @@ func (r *Report) htmlView() htmlView {
 		}
 		bySeverity[f.Severity] = append(bySeverity[f.Severity], hf)
 	}
+	namespaces, kinds, ruleIDs := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, f := range r.Findings {
+		namespaces[namespaceKey(f.Resource.Namespace)] = true
+		kinds[f.Resource.Kind] = true
+		ruleIDs[f.RuleID] = true
+	}
+	v.Filters.Namespaces = sortedKeys(namespaces)
+	v.Filters.Kinds = sortedKeys(kinds)
+	v.Filters.Rules = sortedKeys(ruleIDs)
 	for _, s := range rules.Severities() {
 		if fs := bySeverity[s]; len(fs) > 0 {
 			v.Severities = append(v.Severities, htmlSeverity{Severity: s.String(), Findings: fs})
+			v.Filters.Severities = append(v.Filters.Severities, htmlTile{Severity: s.String(), Count: len(fs)})
 		}
 	}
 
@@ -131,4 +149,17 @@ func (r *Report) htmlView() htmlView {
 		}
 	}
 	return v
+}
+
+// namespaceKey is the filter value for a namespace: "-" for a
+// cluster-scoped resource, which has none.
+func namespaceKey(ns string) string {
+	if ns == "" {
+		return "-"
+	}
+	return ns
+}
+
+func sortedKeys(m map[string]bool) []string {
+	return slices.Sorted(maps.Keys(m))
 }

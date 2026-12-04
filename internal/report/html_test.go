@@ -27,7 +27,7 @@ func renderHTML(t *testing.T, r *report.Report) string {
 
 // externalRef matches anything that would make the page fetch another
 // resource when opened.
-var externalRef = regexp.MustCompile(`(?i)<script|<link|<img|<iframe|@import|url\(|\ssrc=|https?://`)
+var externalRef = regexp.MustCompile(`(?i)<link|<img|<iframe|@import|url\(|\ssrc=|https?://|fetch\(|XMLHttpRequest|import\(`)
 
 var findingID = regexp.MustCompile(`data-finding-id="([^"]*)"`)
 
@@ -101,6 +101,45 @@ func TestHTMLFromJSON(t *testing.T) {
 		if !strings.Contains(want, s) {
 			t.Errorf("HTML is missing %q", s)
 		}
+	}
+}
+
+// TestHTMLFilters checks the filter bar offers each namespace, kind and
+// rule of the findings once, and that each finding carries the attributes
+// the filters match on.
+func TestHTMLFilters(t *testing.T) {
+	r := &report.Report{
+		SchemaVersion: report.SchemaVersion,
+		Tool:          report.Tool{Name: "k8s-doctor", Version: "test"},
+		Input:         report.Input{Mode: snapshot.ModeManifest, Path: "deploy"},
+		Summary:       report.Summary{Total: 3, BySeverity: map[string]int{"high": 2, "low": 1}},
+		Findings: []report.Finding{
+			{Finding: rules.Finding{ID: "a", RuleID: "rule-b", Severity: rules.SeverityHigh, Resource: snapshot.ResourceRef{Kind: "Deployment", Namespace: "acme", Name: "web"}}},
+			{Finding: rules.Finding{ID: "b", RuleID: "rule-a", Severity: rules.SeverityHigh, Resource: snapshot.ResourceRef{Kind: "Deployment", Namespace: "globex", Name: "web"}}},
+			{Finding: rules.Finding{ID: "c", RuleID: "rule-a", Severity: rules.SeverityLow, Resource: snapshot.ResourceRef{Kind: "ClusterRole", Name: "admin"}}},
+		},
+	}
+	out := renderHTML(t, r)
+	for _, s := range []string{
+		`<input type="checkbox" name="severity" value="high" checked> high (2)`,
+		`<input type="checkbox" name="severity" value="low" checked> low (1)`,
+		`<option value="-">(cluster-scoped)</option><option value="acme">acme</option><option value="globex">globex</option>`,
+		`<option>ClusterRole</option><option>Deployment</option>`,
+		`<option>rule-a</option><option>rule-b</option>`,
+		`data-finding-id="c" data-severity="low" data-namespace="-" data-kind="ClusterRole" data-rule="rule-a"`,
+		`<script>`,
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("HTML is missing %q", s)
+		}
+	}
+	if strings.Contains(out, `value="medium"`) {
+		t.Error("filter offers a severity with no findings")
+	}
+	// One finding needs no filters.
+	r.Findings = r.Findings[:1]
+	if out := renderHTML(t, r); strings.Contains(out, `id="filters"`) || strings.Contains(out, "<script") {
+		t.Error("a single finding still gets the filter bar")
 	}
 }
 

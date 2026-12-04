@@ -58,7 +58,17 @@ td { overflow-wrap: anywhere; }
 .group ul { margin: 8px 0 0; padding-left: 20px; }
 .notrun td:first-child { width: 1%; white-space: nowrap; padding-right: 24px; }
 footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
-@media print { .finding, .group { break-inside: avoid; } }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 24px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.filters[hidden] { display: none; }
+@media (min-width: 720px) { .filters { position: sticky; top: 0; z-index: 1; } }
+.filters fieldset { display: flex; flex-wrap: wrap; gap: 4px 10px; border: 0; margin: 0; padding: 0; }
+.filters legend { float: left; margin-right: 6px; color: var(--muted); }
+.filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.filters select, .filters input[type=search], .filters button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; max-width: 100%; }
+.filters input[type=search] { min-width: 0; width: 14em; }
+.filters .count { margin-left: auto; color: var(--muted); }
+.nomatch { margin-top: 20px; color: var(--muted); }
+@media print { .finding, .group { break-inside: avoid; } .filters { display: none; } }
 </style>
 </head>
 <body>
@@ -104,11 +114,34 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 </section>
 {{- end}}
 
+{{- if gt (len .R.Findings) 1}}
+<form class="filters" id="filters" role="search" aria-label="Filter findings" hidden>
+<fieldset><legend>Severity</legend>
+{{- range .Filters.Severities}}
+<label><input type="checkbox" name="severity" value="{{.Severity}}" checked> {{.Severity}} ({{.Count}})</label>
+{{- end}}
+</fieldset>
+<label>Namespace <select name="namespace"><option value="">all</option>
+{{- range .Filters.Namespaces}}<option value="{{.}}">{{if eq . "-"}}(cluster-scoped){{else}}{{.}}{{end}}</option>{{end -}}
+</select></label>
+<label>Kind <select name="kind"><option value="">all</option>
+{{- range .Filters.Kinds}}<option>{{.}}</option>{{end -}}
+</select></label>
+<label>Rule <select name="rule"><option value="">all</option>
+{{- range .Filters.Rules}}<option>{{.}}</option>{{end -}}
+</select></label>
+<label>Search <input type="search" name="q" placeholder="name, message, evidence"></label>
+<button type="reset">Clear</button>
+<span class="count" id="filter-count" aria-live="polite"></span>
+</form>
+<p class="nomatch" id="nomatch" hidden>No findings match these filters.</p>
+{{- end}}
+
 {{- range .Severities}}
-<section aria-label="{{.Severity}} findings">
-<h2>{{upper .Severity}} <span class="meta">({{len .Findings}})</span></h2>
+<section class="sev-section" aria-label="{{.Severity}} findings">
+<h2>{{upper .Severity}} <span class="meta">(<span class="shown">{{len .Findings}}</span>)</span></h2>
 {{- range .Findings}}
-<article class="finding sev-{{.Severity}}" id="{{.Anchor}}" data-finding-id="{{.ID}}">
+<article class="finding sev-{{.Severity}}" id="{{.Anchor}}" data-finding-id="{{.ID}}" data-severity="{{.Severity}}" data-namespace="{{.Namespace}}" data-kind="{{.Finding.Resource.Kind}}" data-rule="{{.RuleID}}">
 <div class="head"><span class="badge">{{upper .Severity.String}}</span><h3><code>{{.Resource}}</code></h3><span class="rule mono">{{.RuleID}}</span></div>
 <p class="msg">{{.Message}}</p>
 <p class="path mono">at {{.FieldPath}}</p>
@@ -136,6 +169,46 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 {{- end}}
 </table>
 </section>
+{{- end}}
+
+{{- if gt (len .R.Findings) 1}}
+<script>
+(function () {
+  var form = document.getElementById("filters");
+  if (!form) return;
+  var findings = Array.prototype.slice.call(document.querySelectorAll("article.finding"));
+  var sections = Array.prototype.slice.call(document.querySelectorAll("section.sev-section"));
+  var count = document.getElementById("filter-count");
+  var nomatch = document.getElementById("nomatch");
+  function apply() {
+    var sev = {};
+    Array.prototype.forEach.call(form.querySelectorAll("input[name=severity]"), function (c) { sev[c.value] = c.checked; });
+    var ns = form.elements.namespace.value, kind = form.elements.kind.value, rule = form.elements.rule.value;
+    var q = form.elements.q.value.trim().toLowerCase();
+    var shown = 0;
+    findings.forEach(function (f) {
+      var d = f.dataset;
+      var ok = sev[d.severity] && (!ns || d.namespace === ns) && (!kind || d.kind === kind) &&
+        (!rule || d.rule === rule) && (!q || f.textContent.toLowerCase().indexOf(q) >= 0);
+      f.hidden = !ok;
+      if (ok) shown++;
+    });
+    sections.forEach(function (s) {
+      var n = s.querySelectorAll("article.finding:not([hidden])").length;
+      s.hidden = n === 0;
+      s.querySelector(".shown").textContent = n;
+    });
+    count.textContent = "Showing " + shown + " of " + findings.length;
+    nomatch.hidden = shown !== 0;
+  }
+  form.addEventListener("input", apply);
+  form.addEventListener("change", apply);
+  form.addEventListener("reset", function () { setTimeout(apply, 0); });
+  form.addEventListener("submit", function (e) { e.preventDefault(); });
+  form.hidden = false;
+  apply();
+})();
+</script>
 {{- end}}
 
 <footer>Schema {{.R.SchemaVersion}}. Every finding here is also in the JSON report (<code>--format json</code>).</footer>

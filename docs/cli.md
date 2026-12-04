@@ -103,15 +103,16 @@ Codes 10–13 are distinct from 1 and 2 so a CI job can tell "the tool failed" f
 
 ## HTML report
 
-`--format html` writes one self-contained page: all CSS is inline, there are no scripts, and it makes no network requests, so it can be attached to a ticket or opened offline. It follows the system light or dark theme and prints cleanly. From the top:
+`--format html` writes one self-contained page: CSS and the one small script are inline and it makes no network requests, so it can be attached to a ticket or opened offline. It follows the system light or dark theme and prints cleanly. From the top:
 
 - what was analyzed, or for `drift` the base and target overlays;
 - a count per severity and the totals line;
 - root-cause groups, each linking to its findings (once #17 fills `groups`);
+- a filter bar over the findings: severity, namespace, kind, rule and a free-text search over everything a finding shows, with a count of how many match (shown when there are at least two findings);
 - the findings from most to least severe, each with its resource, rule, message, field path, evidence and explanation;
 - the rules that did not run, and why.
 
-The page is rendered from the same report as the JSON, and holds nothing the JSON does not. Each finding carries its `id` as `data-finding-id`. Suggested patches will appear once #18 drafts them. `--report` still writes the JSON next to it.
+Without JavaScript the filter bar stays hidden and every finding shows. The page is rendered from the same report as the JSON, and holds nothing the JSON does not. Each finding carries its `id` as `data-finding-id`. Suggested patches will appear once #18 drafts them. `--report` still writes the JSON next to it.
 
 ## JSON report
 

@@ -4,10 +4,11 @@ Short notes on what was built and what was learned, newest first.
 
 ## 2026-12-04: HTML report
 
-- `--format html` on `check` and `drift` writes one page with severity counts, root-cause groups, the findings most severe first, and the rules that did not run. CSS is inline and there are no scripts or external requests, so the file works offline and as a ticket attachment.
+- `--format html` on `check` and `drift` writes one page with severity counts, root-cause groups, the findings most severe first, and the rules that did not run. CSS is inline and the page makes no external requests, so the file works offline and as a ticket attachment.
 - It is a `html/template` over the report struct, so it renders the same from a report read back from JSON as from a fresh run; a test checks exactly that, and another feeds markup through every field to check it is escaped.
 - A test renders every fixture and checks each finding appears once, in severity order, with nothing that would load another resource.
 - Long field paths are unbreakable strings, and the first version scrolled sideways on a phone. Everything in the page now wraps anywhere.
+- The findings list has filters for severity, namespace, kind and rule, plus a text search. That is the one bit of script on the page, inline, and without it the page simply shows everything. On a multi-tenant run, picking a tenant's namespace is the quickest way to see what one team has to fix.
 - Root-cause groups already render when present, so the page fills in once #17 produces them. Suggested patches get their block when #18 drafts them.
 
 ## 2026-12-02: Eval harness
