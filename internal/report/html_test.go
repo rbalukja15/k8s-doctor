@@ -143,6 +143,48 @@ func TestHTMLFilters(t *testing.T) {
 	}
 }
 
+// TestHTMLFilterValuesMatchFindings checks, for every fixture, that each
+// value a finding carries in a data attribute is one the filter bar offers,
+// so no finding can be filtered out for good.
+func TestHTMLFilterValuesMatchFindings(t *testing.T) {
+	all, err := fixtures.Discover("../../fixtures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attr := regexp.MustCompile(`data-(severity|namespace|kind|rule)="([^"]*)"`)
+	checked := 0
+	for _, f := range all {
+		snap, err := f.Snapshot()
+		if err != nil {
+			continue
+		}
+		r := build(t, snap, nil)
+		if len(r.Findings) < 2 {
+			continue
+		}
+		out := renderHTML(t, r)
+		form := out[strings.Index(out, `id="filters"`):strings.Index(out, "</form>")]
+		for _, m := range attr.FindAllStringSubmatch(out, -1) {
+			var offered bool
+			switch m[1] {
+			case "severity":
+				offered = strings.Contains(form, `name="severity" value="`+m[2]+`"`)
+			case "namespace":
+				offered = strings.Contains(form, `<option value="`+m[2]+`">`)
+			default:
+				offered = strings.Contains(form, "<option>"+m[2]+"</option>")
+			}
+			if !offered {
+				t.Errorf("%s: data-%s=%q is not offered by the filter bar", f.Name, m[1], m[2])
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no filter attributes checked")
+	}
+}
+
 func TestHTMLClean(t *testing.T) {
 	snap, err := snapshot.Load("../../fixtures/clean/well-configured/snapshot.json")
 	if err != nil {
@@ -176,6 +218,21 @@ func TestHTMLEscapes(t *testing.T) {
 	out := renderHTML(t, r)
 	if strings.Contains(out, "<script") || strings.Contains(out, `" onmouseover=`) {
 		t.Errorf("markup was not escaped:\n%s", out)
+	}
+
+	// A second finding brings in the filter bar and its script, which read
+	// namespace, kind and rule back from data attributes and options.
+	second := r.Findings[0]
+	second.ID = "second"
+	second.Resource = snapshot.ResourceRef{Kind: evil, Namespace: evil, Name: evil}
+	second.RuleID = evil
+	r.Findings = append(r.Findings, second)
+	out = renderHTML(t, r)
+	if n := strings.Count(out, "<script"); n != 1 {
+		t.Errorf("want only the page's own script, found %d <script tags", n)
+	}
+	if strings.Contains(out, `" onmouseover=`) || strings.Contains(out, "<script>alert") {
+		t.Errorf("markup was not escaped with the filter bar:\n%s", out)
 	}
 }
 
