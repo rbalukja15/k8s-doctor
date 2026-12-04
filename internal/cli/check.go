@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -81,7 +82,7 @@ func check(args []string, env Env) int {
 	}
 	o.input.register(fs, true)
 	fs.StringVar(&o.configPath, "config", "", "config file (default ./"+config.DefaultFileName+" if present)")
-	fs.StringVar(&o.format, "format", "text", "output format: text or json")
+	fs.StringVar(&o.format, "format", "text", "output format: text, json or html")
 	fs.StringVar(&o.reportPath, "report", "", "also write the JSON report to this file")
 	fs.StringVar(&o.failOn, "fail-on", "high", "lowest severity that makes the exit code non-zero: critical, high, medium, low or none")
 	fs.StringVar(&o.color, "color", "auto", "colorize text output: auto, always or never (NO_COLOR is honored)")
@@ -117,8 +118,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if o.format != "text" && o.format != "json" {
-		return 0, fmt.Errorf("%w: --format must be text or json, got %q", errUsage, o.format)
+	if err := checkFormat(o.format); err != nil {
+		return 0, err
 	}
 	color, err := useColor(o.color, env)
 	if err != nil {
@@ -180,11 +181,7 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 			return 0, err
 		}
 	}
-	if o.format == "json" {
-		err = rep.WriteJSON(env.Stdout)
-	} else {
-		err = rep.WriteText(env.Stdout, report.TextOptions{Color: color, Explain: o.explain})
-	}
+	err = writeReport(rep, o.format, env.Stdout, report.TextOptions{Color: color, Explain: o.explain})
 	if err != nil {
 		return 0, err
 	}
@@ -335,4 +332,24 @@ func writeReportFile(rep *report.Report, path string) (err error) {
 		}
 	}()
 	return rep.WriteJSON(f)
+}
+
+// checkFormat validates --format.
+func checkFormat(format string) error {
+	switch format {
+	case "text", "json", "html":
+		return nil
+	}
+	return fmt.Errorf("%w: --format must be text, json or html, got %q", errUsage, format)
+}
+
+// writeReport renders the report to w in the --format the user chose.
+func writeReport(rep *report.Report, format string, w io.Writer, text report.TextOptions) error {
+	switch format {
+	case "json":
+		return rep.WriteJSON(w)
+	case "html":
+		return rep.WriteHTML(w)
+	}
+	return rep.WriteText(w, text)
 }

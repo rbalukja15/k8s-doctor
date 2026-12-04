@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{{.R.Tool.Name}} {{.R.Tool.Version}}">
+<title>{{.Title}}</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1b1f24; --muted: #5b6470; --line: #d9dde3; --panel: #f6f8fa; --code: #eef1f4;
+  --critical: #b42318; --high: #d1491f; --medium: #b77800; --low: #1f6fb2; --ok: #1a7f37;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216; --fg: #e6e8eb; --muted: #9aa3ad; --line: #2b3138; --panel: #161b21; --code: #1d232a;
+    --critical: #ff6b5e; --high: #ff8f5a; --medium: #e8b339; --low: #5aa9ec; --ok: #4ac26b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; overflow-wrap: anywhere; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; overflow-wrap: anywhere; }
+h2 { font-size: 1.15rem; margin: 32px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
+code, .mono { font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: inherit; }
+.meta { color: var(--muted); margin: 0; }
+.meta span + span::before { content: " · "; }
+.drift { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.drift code { padding: 4px 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 20px; }
+.tile { border: 1px solid var(--line); border-top: 4px solid var(--sev, var(--line)); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
+.tile .n { font-size: 1.75rem; font-weight: 650; line-height: 1.1; }
+.tile .l { color: var(--muted); text-transform: capitalize; }
+.tile.zero .n { color: var(--muted); }
+.totals { margin-top: 12px; color: var(--muted); }
+.clean { margin-top: 20px; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 8px; background: var(--panel); }
+.sev-critical { --sev: var(--critical); }
+.sev-high { --sev: var(--high); }
+.sev-medium { --sev: var(--medium); }
+.sev-low { --sev: var(--low); }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 4px; color: #fff; background: var(--sev); vertical-align: middle; }
+@media (prefers-color-scheme: dark) { .badge { color: #0f1216; } }
+.finding, .group { border: 1px solid var(--line); border-left: 4px solid var(--sev); border-radius: 8px; padding: 14px 16px; margin: 0 0 12px; background: var(--bg); }
+.finding:target { outline: 2px solid var(--sev); }
+.head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rule { color: var(--muted); }
+.msg { margin: 8px 0 4px; }
+.path { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.rule, .msg { overflow-wrap: anywhere; }
+.why { margin: 10px 0 0; padding: 10px 12px; background: var(--panel); border-radius: 6px; }
+.why .src { color: var(--muted); font-size: 12px; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-top: 1px solid var(--line); }
+th { width: 1%; white-space: nowrap; color: var(--muted); font-weight: 500; }
+td { overflow-wrap: anywhere; }
+.group ul { margin: 8px 0 0; padding-left: 20px; }
+.notrun td:first-child { width: 1%; white-space: nowrap; padding-right: 24px; }
+footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 24px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.filters[hidden] { display: none; }
+@media (min-width: 720px) { .filters { position: sticky; top: 0; z-index: 1; } }
+.filters fieldset { display: flex; flex-wrap: wrap; gap: 4px 10px; border: 0; margin: 0; padding: 0; }
+.filters legend { float: left; margin-right: 6px; color: var(--muted); }
+.filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.filters select, .filters input[type=search], .filters button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; max-width: 100%; }
+.filters input[type=search] { min-width: 0; width: 14em; }
+.filters .count { margin-left: auto; color: var(--muted); }
+.nomatch { margin-top: 20px; color: var(--muted); }
+@media print { .finding, .group { break-inside: avoid; } .filters { display: none; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>{{if .R.Drift}}Overlay drift{{else}}k8s-doctor report{{end}}</h1>
+<p class="meta">
+{{- if .R.Drift}}<span>drift</span>{{else}}<span>{{.R.Input.Mode}} mode</span>{{if .Source}}<span><code>{{.Source}}</code></span>{{end}}{{end -}}
+<span>generated {{.R.GeneratedAt.UTC.Format "2006-01-02 15:04 UTC"}}</span><span>{{.R.Tool.Name}} {{.R.Tool.Version}}</span>
+{{- if .R.Input.LLM}}<span>LLM explanations</span>{{end -}}
+</p>
+{{- if .R.Drift}}
+<div class="drift"><span class="meta">base</span> <code>{{.Base.Path}}</code>{{if .Base.Overlay}} <span class="meta">({{.Base.Overlay}})</span>{{end}} <span aria-hidden="true">→</span> <span class="meta">target</span> <code>{{.Target.Path}}</code>{{if .Target.Overlay}} <span class="meta">({{.Target.Overlay}})</span>{{end}}</div>
+{{- end}}
+</header>
+
+<section aria-label="Summary">
+<div class="tiles">
+{{- range .Tiles}}
+<div class="tile sev-{{.Severity}}{{if not .Count}} zero{{end}}"><div class="n">{{.Count}}</div><div class="l">{{.Severity}}</div></div>
+{{- end}}
+</div>
+<p class="totals">{{.R.Summary.Total}} {{if eq .R.Summary.Total 1}}finding{{else}}findings{{end}} · {{.R.Summary.RulesRun}} {{if eq .R.Summary.RulesRun 1}}rule{{else}}rules{{end}} run{{if .R.Summary.RulesNotRun}} · {{.R.Summary.RulesNotRun}} not run{{end}}</p>
+{{- if not .R.Findings}}
+<div class="clean">{{if .R.Drift}}No drift between the two overlays.{{else}}No findings.{{end}}</div>
+{{- end}}
+</section>
+
+{{- if .Groups}}
+<section aria-label="Root causes">
+<h2>Root causes</h2>
+{{- range .Groups}}
+<article class="group sev-{{.Severity}}">
+<div class="head"><span class="badge">{{upper .Severity.String}}</span><h3>{{.Title}}</h3></div>
+{{- if .Narrative}}<p class="msg">{{.Narrative}}</p>{{end}}
+<ul>
+{{- range .Findings}}
+<li><a href="#{{.Anchor}}"><code>{{.Resource}}</code></a> {{.Message}}</li>
+{{- end}}
+</ul>
+</article>
+{{- end}}
+</section>
+{{- end}}
+
+{{- if gt (len .R.Findings) 1}}
+<form class="filters" id="filters" role="search" aria-label="Filter findings" hidden>
+<fieldset><legend>Severity</legend>
+{{- range .Filters.Severities}}
+<label><input type="checkbox" name="severity" value="{{.Severity}}" checked> {{.Severity}} ({{.Count}})</label>
+{{- end}}
+</fieldset>
+<label>Namespace <select name="namespace"><option value="">all</option>
+{{- range .Filters.Namespaces}}<option value="{{.}}">{{if eq . "-"}}(cluster-scoped){{else}}{{.}}{{end}}</option>{{end -}}
+</select></label>
+<label>Kind <select name="kind"><option value="">all</option>
+{{- range .Filters.Kinds}}<option>{{.}}</option>{{end -}}
+</select></label>
+<label>Rule <select name="rule"><option value="">all</option>
+{{- range .Filters.Rules}}<option>{{.}}</option>{{end -}}
+</select></label>
+<label>Search <input type="search" name="q" placeholder="name, message, evidence"></label>
+<button type="reset">Clear</button>
+<span class="count" id="filter-count" aria-live="polite"></span>
+</form>
+<p class="nomatch" id="nomatch" hidden>No findings match these filters.</p>
+{{- end}}
+
+{{- range .Severities}}
+<section class="sev-section" aria-label="{{.Severity}} findings">
+<h2>{{upper .Severity}} <span class="meta">(<span class="shown">{{len .Findings}}</span>)</span></h2>
+{{- range .Findings}}
+<article class="finding sev-{{.Severity}}" id="{{.Anchor}}" data-finding-id="{{.ID}}" data-severity="{{.Severity}}" data-namespace="{{.Namespace}}" data-kind="{{.Finding.Resource.Kind}}" data-rule="{{.RuleID}}">
+<div class="head"><span class="badge">{{upper .Severity.String}}</span><h3><code>{{.Resource}}</code></h3><span class="rule mono">{{.RuleID}}</span></div>
+<p class="msg">{{.Message}}</p>
+<p class="path mono">at {{.FieldPath}}</p>
+{{- if .Evidence}}
+<table class="evidence">
+{{- range .Evidence}}
+<tr><th scope="row">{{.Key}}</th><td class="mono">{{.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- if .Explanation.Text}}
+<div class="why"><div class="src">Why it matters{{if eq .Explanation.Source "llm"}} · LLM{{end}}</div>{{.Explanation.Text}}</div>
+{{- end}}
+</article>
+{{- end}}
+</section>
+{{- end}}
+
+{{- if .NotRun}}
+<section aria-label="Rules not run">
+<h2>Not run</h2>
+<table class="notrun">
+{{- range .NotRun}}
+<tr><td class="mono">{{.ID}}</td><td>{{.Reason}}</td></tr>
+{{- end}}
+</table>
+</section>
+{{- end}}
+
+{{- if gt (len .R.Findings) 1}}
+<script>
+(function () {
+  var form = document.getElementById("filters");
+  if (!form) return;
+  var findings = Array.prototype.slice.call(document.querySelectorAll("article.finding"));
+  var sections = Array.prototype.slice.call(document.querySelectorAll("section.sev-section"));
+  var count = document.getElementById("filter-count");
+  var nomatch = document.getElementById("nomatch");
+  function apply() {
+    var sev = {};
+    Array.prototype.forEach.call(form.querySelectorAll("input[name=severity]"), function (c) { sev[c.value] = c.checked; });
+    var ns = form.elements.namespace.value, kind = form.elements.kind.value, rule = form.elements.rule.value;
+    var q = form.elements.q.value.trim().toLowerCase();
+    var shown = 0;
+    findings.forEach(function (f) {
+      var d = f.dataset;
+      var ok = sev[d.severity] && (!ns || d.namespace === ns) && (!kind || d.kind === kind) &&
+        (!rule || d.rule === rule) && (!q || f.textContent.toLowerCase().indexOf(q) >= 0);
+      f.hidden = !ok;
+      if (ok) shown++;
+    });
+    sections.forEach(function (s) {
+      var n = s.querySelectorAll("article.finding:not([hidden])").length;
+      s.hidden = n === 0;
+      s.querySelector(".shown").textContent = n;
+    });
+    count.textContent = "Showing " + shown + " of " + findings.length;
+    nomatch.hidden = shown !== 0;
+  }
+  form.addEventListener("input", apply);
+  form.addEventListener("change", apply);
+  form.addEventListener("reset", function () { setTimeout(apply, 0); });
+  form.addEventListener("submit", function (e) { e.preventDefault(); });
+  form.hidden = false;
+  apply();
+})();
+</script>
+{{- end}}
+
+<footer>Schema {{.R.SchemaVersion}}. Every finding here is also in the JSON report (<code>--format json</code>).</footer>
+</main>
+</body>
+</html>

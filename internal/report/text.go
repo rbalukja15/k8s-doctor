@@ -159,8 +159,16 @@ func wrap(text string, width int) []string {
 }
 
 func (d DriftSide) label() string {
-	if d.Overlay != "" && d.Overlay != d.Path {
-		return d.Path + " (" + d.Overlay + ")"
+	if p := d.labelParts(); p.Overlay != "" {
+		return p.Path + " (" + p.Overlay + ")"
 	}
 	return d.Path
+}
+
+// labelParts drops the overlay name when the path already is it.
+func (d DriftSide) labelParts() DriftSide {
+	if d.Overlay == d.Path {
+		d.Overlay = ""
+	}
+	return d
 }

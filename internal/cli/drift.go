@@ -51,7 +51,7 @@ func driftCmd(args []string, env Env) int {
 	fs.StringVar(&o.base, "base", "", "the overlay to compare against (a kustomize directory)")
 	fs.StringVar(&o.target, "target", "", "the overlay to check (a kustomize directory)")
 	fs.StringVar(&o.configPath, "config", "", "config file (default ./.k8s-doctor.yaml if present)")
-	fs.StringVar(&o.format, "format", "text", "output format: text or json")
+	fs.StringVar(&o.format, "format", "text", "output format: text, json or html")
 	fs.StringVar(&o.reportPath, "report", "", "also write the JSON report to this file")
 	fs.StringVar(&o.failOn, "fail-on", "medium", "lowest severity that makes the exit code non-zero: critical, high, medium, low or none")
 	fs.StringVar(&o.color, "color", "auto", "colorize text output: auto, always or never (NO_COLOR is honored)")
@@ -88,8 +88,8 @@ func runDrift(o *driftOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if o.format != "text" && o.format != "json" {
-		return 0, fmt.Errorf("%w: --format must be text or json, got %q", errUsage, o.format)
+	if err := checkFormat(o.format); err != nil {
+		return 0, err
 	}
 	color, err := useColor(o.color, env)
 	if err != nil {
@@ -126,11 +126,7 @@ func runDrift(o *driftOptions, env Env) (int, error) {
 			return 0, err
 		}
 	}
-	if o.format == "json" {
-		err = rep.WriteJSON(env.Stdout)
-	} else {
-		err = rep.WriteText(env.Stdout, report.TextOptions{Color: color, Explain: o.explain})
-	}
+	err = writeReport(rep, o.format, env.Stdout, report.TextOptions{Color: color, Explain: o.explain})
 	if err != nil {
 		return 0, err
 	}
