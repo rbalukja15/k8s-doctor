@@ -77,10 +77,10 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 <h1>{{if .R.Drift}}Overlay drift{{else}}k8s-doctor report{{end}}</h1>
 <p class="meta">
 {{- if .R.Drift}}<span>drift</span>{{else}}<span>{{.R.Input.Mode}} mode</span>{{if .Source}}<span><code>{{.Source}}</code></span>{{end}}{{end -}}
-<span>generated {{.R.GeneratedAt.Format "2006-01-02 15:04 UTC"}}</span><span>{{.R.Tool.Name}} {{.R.Tool.Version}}</span>
+<span>generated {{.R.GeneratedAt.UTC.Format "2006-01-02 15:04 UTC"}}</span><span>{{.R.Tool.Name}} {{.R.Tool.Version}}</span>
 {{- if .R.Input.LLM}}<span>LLM explanations</span>{{end -}}
 </p>
-{{- with .R.Drift}}
+{{- if .R.Drift}}
 <div class="drift"><span class="meta">base</span> <code>{{.Base.Path}}</code>{{if .Base.Overlay}} <span class="meta">({{.Base.Overlay}})</span>{{end}} <span aria-hidden="true">→</span> <span class="meta">target</span> <code>{{.Target.Path}}</code>{{if .Target.Overlay}} <span class="meta">({{.Target.Overlay}})</span>{{end}}</div>
 {{- end}}
 </header>

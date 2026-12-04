@@ -217,3 +217,30 @@ func TestHTMLDrift(t *testing.T) {
 		t.Error("clean drift HTML does not say there is no drift")
 	}
 }
+
+// TestHTMLDriftLabelsAndTime checks an overlay named like its path is not
+// repeated, as in the text report, and the time shows in UTC whatever
+// offset the JSON carried.
+func TestHTMLDriftLabelsAndTime(t *testing.T) {
+	r := &report.Report{
+		SchemaVersion: report.SchemaVersion,
+		Tool:          report.Tool{Name: "k8s-doctor", Version: "test"},
+		GeneratedAt:   time.Date(2026, 12, 4, 13, 0, 0, 0, time.FixedZone("", 2*60*60)),
+		Input:         report.Input{Mode: snapshot.ModeManifest, Path: "acme", Overlay: "acme"},
+		Drift: &report.Drift{
+			Base:   report.DriftSide{Path: "staging", Overlay: "staging"},
+			Target: report.DriftSide{Path: "prod/tenant/acme", Overlay: "acme"},
+		},
+		Summary: report.Summary{BySeverity: map[string]int{}},
+	}
+	out := renderHTML(t, r)
+	if strings.Contains(out, "(staging)") {
+		t.Error("base overlay is repeated after a path that already names it")
+	}
+	if !strings.Contains(out, "(acme)") {
+		t.Error("target overlay name is missing")
+	}
+	if !strings.Contains(out, "2026-12-04 11:00 UTC") {
+		t.Error("generated time is not shown in UTC")
+	}
+}

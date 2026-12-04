@@ -23,14 +23,17 @@ var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{
 // htmlView is what the template renders: the report reshaped into
 // sections, with nothing the JSON report does not already hold.
 type htmlView struct {
-	R          *Report
-	Title      string
-	Source     string
-	Tiles      []htmlTile
-	Groups     []htmlGroup
-	Severities []htmlSeverity
-	NotRun     []RuleStatus
-	Filters    htmlFilters
+	R     *Report
+	Title string
+	// Base and Target are the drift sides, with Overlay left empty when the
+	// path already names it (as DriftSide.label does for the text report).
+	Base, Target DriftSide
+	Source       string
+	Tiles        []htmlTile
+	Groups       []htmlGroup
+	Severities   []htmlSeverity
+	NotRun       []RuleStatus
+	Filters      htmlFilters
 }
 
 // htmlFilters are the values the findings can be filtered on, each sorted
@@ -94,6 +97,7 @@ func (r *Report) htmlView() htmlView {
 	}
 	if d := r.Drift; d != nil {
 		v.Title = fmt.Sprintf("k8s-doctor drift · %s → %s", d.Base.label(), d.Target.label())
+		v.Base, v.Target = d.Base.labelParts(), d.Target.labelParts()
 	}
 
 	for _, s := range rules.Severities() {
@@ -112,9 +116,7 @@ func (r *Report) htmlView() htmlView {
 		for _, k := range slices.Sorted(maps.Keys(f.Evidence)) {
 			hf.Evidence = append(hf.Evidence, htmlEvidence{Key: k, Value: f.Evidence[k]})
 		}
-		if _, dup := byID[f.ID]; !dup {
-			byID[f.ID] = hf
-		}
+		byID[f.ID] = hf // IDs are unique: rule, resource and field path
 		bySeverity[f.Severity] = append(bySeverity[f.Severity], hf)
 	}
 	namespaces, kinds, ruleIDs := map[string]bool{}, map[string]bool{}, map[string]bool{}
