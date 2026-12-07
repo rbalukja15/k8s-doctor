@@ -78,6 +78,7 @@ func TestCheckFaithful(t *testing.T) {
 		{"sentence end", Explanation{"abc123", "This affects web."}, true},
 		{"longer name is not web", Explanation{"abc123", "Nothing here is about web-canary."}, true},
 		{"hidden dotted name", Explanation{"abc123", "Deployment web reads web.config at start."}, false},
+		{"hostname starting with an unshown name", Explanation{"abc123", "Deployment web serves api.example.com."}, true},
 		{"dotted name ends a sentence", Explanation{"abc123", "This is about web."}, true},
 		{"namespace as a word", Explanation{"abc123", "By default, web pulls the image only once per node."}, true},
 		{"wrong id", Explanation{"zzz", "Deployment web runs latest."}, false},
