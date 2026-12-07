@@ -19,7 +19,7 @@ func explainSnap() (snapshot.Snapshot, rules.Finding) {
 	snap := snapshot.Snapshot{
 		Mode: snapshot.ModeManifest,
 		Spec: snapshot.Spec{
-			Namespaces: []snapshot.Namespace{{Name: "shop"}},
+			Namespaces: []snapshot.Namespace{{Name: "shop"}, {Name: "default"}},
 			Workloads: []snapshot.Workload{
 				{Kind: "Deployment", ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web"}},
 				{Kind: "Deployment", ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "api"}},
@@ -75,6 +75,7 @@ func TestCheckFaithful(t *testing.T) {
 		{"grounded", Explanation{"abc123", "Deployment web in shop runs container app from the latest tag, so pods can differ."}, true},
 		{"sentence end", Explanation{"abc123", "This affects web."}, true},
 		{"longer name is not web", Explanation{"abc123", "Nothing here is about web-canary."}, true},
+		{"namespace as a word", Explanation{"abc123", "By default, web pulls the image only once per node."}, true},
 		{"wrong id", Explanation{"zzz", "Deployment web runs latest."}, false},
 		{"other workload", Explanation{"abc123", "Deployment web and api both run latest."}, false},
 		{"unshown service", Explanation{"abc123", "Traffic from payments-gateway will hit mixed versions."}, false},

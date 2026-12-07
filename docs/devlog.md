@@ -6,6 +6,8 @@ Short notes on what was built and what was learned, newest first.
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.
 - "Names a resource not in the finding" became "names an object that was not in the prompt". The prompt already carries the workload, its pods and events, so the model may mention what it was shown and nothing else. That also catches a name that redaction removed: a Secret in a `secret` evidence key is `[REDACTED]` in the prompt, so an answer that names it anyway is rejected.
+- Namespace names are not checked: "default" is in nearly every cluster and in nearly every piece of Kubernetes advice, so checking it rejected answers that said "by default".
+- The check catches mix-ups with other snapshot objects, not invention. A name that exists nowhere, or a wrong claim, passes. The pass rate is reported as exactly that, not as a hallucination rate.
 - Matching is on whole words with Kubernetes spelling. An object called `cache` or `api` can trip a sound answer, which only costs the generated text. False rejections are cheaper than false acceptances here.
 - `make eval-llm` explains every fixture finding and reports the pass rate. With a stub that names a neighbor on every fourth answer, only 7 of 144 were rejected: most fixtures have no `api` object, so naming one is not naming a real resource. The check judges names against the snapshot, not against a word list.
 

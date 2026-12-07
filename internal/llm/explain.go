@@ -52,8 +52,9 @@ func ParseExplanation(raw string) (Explanation, error) {
 
 // CheckFaithful is the mechanical faithfulness check. It rejects an
 // explanation whose finding_id is not the finding it was asked about, and
-// one that names a resource from the snapshot that the prompt did not
-// contain: the model may only talk about what it was shown.
+// one that names an object from the snapshot that the prompt did not
+// contain. It catches mix-ups with other objects in the snapshot; it does
+// not catch a name the model invents, or a claim that is simply wrong.
 //
 // Names are matched as whole words, case-sensitively, the way Kubernetes
 // spells them. A resource called like an ordinary word ("cache") can make a
@@ -91,7 +92,10 @@ func ExplainFinding(ctx context.Context, c Client, f rules.Finding, description 
 	return e.Explanation, nil
 }
 
-// resourceNames lists the name of every object in the snapshot, each once.
+// resourceNames lists the name of every namespaced object in the snapshot,
+// each once. Namespace names are left out: "default" is in nearly every
+// cluster and nearly every piece of Kubernetes advice, and naming the
+// wrong namespace is the least harmful mix-up.
 func resourceNames(snap snapshot.Snapshot) []string {
 	seen := map[string]bool{}
 	var names []string
@@ -102,9 +106,6 @@ func resourceNames(snap snapshot.Snapshot) []string {
 		}
 	}
 	s := snap.Spec
-	for _, x := range s.Namespaces {
-		add(x.Name)
-	}
 	for _, x := range s.Workloads {
 		add(x.Name)
 	}

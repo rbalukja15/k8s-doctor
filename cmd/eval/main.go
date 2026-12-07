@@ -82,6 +82,9 @@ func main() {
 	if *strict && len(rep.Mismatches) > 0 {
 		os.Exit(1)
 	}
+	if faith != nil && faith.Errors > 0 && faith.Passed+faith.Rejected == 0 {
+		fail(fmt.Errorf("-llm: every provider call failed (%d errors); check the endpoint and key", faith.Errors))
+	}
 }
 
 func fail(err error) {
