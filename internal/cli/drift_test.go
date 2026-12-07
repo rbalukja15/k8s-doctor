@@ -46,6 +46,18 @@ func TestDriftCommand(t *testing.T) {
 	}
 }
 
+func TestDriftHTML(t *testing.T) {
+	code, out, _ := run("drift", "--base", overlays+"staging", "--target", overlays+"prod/tenant/acme", "--format", "html")
+	if code != cli.ExitFindingMedium {
+		t.Fatalf("code %d", code)
+	}
+	for _, want := range []string{"<!doctype html>", "Overlay drift", "staging", "acme", "drift-resource-missing"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("drift HTML lacks %q", want)
+		}
+	}
+}
+
 func TestDriftConfig(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "cfg.yaml")

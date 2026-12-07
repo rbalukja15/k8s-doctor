@@ -50,6 +50,7 @@ $ bin/k8s-doctor --manifests path/to/overlays/prod       # kustomize overlay, bu
 $ bin/k8s-doctor --manifests path/to/manifests/          # plain YAML/JSON manifests
 $ bin/k8s-doctor --snapshot fixtures/image-tag-mutable/positive/snapshot.json --explain
 $ bin/k8s-doctor --snapshot fixtures/image-tag-mutable/positive/snapshot.json --format json
+$ bin/k8s-doctor --snapshot fixtures/image-tag-mutable/positive/snapshot.json --format html > report.html
 ```
 
 Findings print most severe first, and the exit code says how bad the worst one is (`--fail-on` sets the threshold, default `high`), so the tool can gate a CI job. See [docs/cli.md](docs/cli.md) for every flag, the exit codes and the JSON report schema.

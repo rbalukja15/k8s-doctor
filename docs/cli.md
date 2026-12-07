@@ -8,6 +8,7 @@ $ k8s-doctor --manifests deploy/overlays/prod           # a kustomize overlay, b
 $ k8s-doctor --manifests deploy/                         # a folder of plain manifests
 $ k8s-doctor check --snapshot snapshot.json            # or simply: k8s-doctor --snapshot snapshot.json
 $ k8s-doctor check --snapshot snapshot.json --format json > report.json
+$ k8s-doctor check --snapshot snapshot.json --format html > report.html   # one self-contained page
 $ k8s-doctor check --snapshot snapshot.json --report report.json --fail-on medium
 $ k8s-doctor drift --base overlays/staging --target overlays/prod/tenant/acme   # overlay drift
 $ k8s-doctor rules                                      # list built-in rules
@@ -48,7 +49,7 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--manifests <dir>` | | Analyze a folder of plain manifests, or a kustomize overlay built in-process. |
 | `--config <file>` | `./.k8s-doctor.yaml` if present | Rule toggles and severity overrides ([rules](rules.md#configuring-rules)). |
 | `--enable-rule`, `--disable-rule` | | Rule IDs, repeatable or comma-separated. Applied on top of the config file. Naming a rule in both is an error. |
-| `--format` | `text` | `text` or `json`. |
+| `--format` | `text` | `text`, `json` or `html`. |
 | `--report <file>` | | Also write the JSON report to a file, whatever `--format` is. |
 | `--fail-on` | `high` | Lowest severity that makes the exit code non-zero: `critical`, `high`, `medium`, `low` or `none`. |
 | `--color` | `auto` | `auto` (only on a terminal, and never when `NO_COLOR` is set), `always` or `never`. |
@@ -83,7 +84,7 @@ $ k8s-doctor drift --base overlays/prod/tenant/acme --target overlays/prod/tenan
 
 `drift` builds two kustomize overlays with the manifest collector and reports what differs between them beyond the differences the `drift` section of the config expects ([drift.md](drift.md)). It works the same for two environments and for two tenants. Findings point at objects in the target, except an object the target lacks, which points at the base object.
 
-It takes `--base` and `--target` (both required), plus `--config`, `--format`, `--report`, `--fail-on`, `--color` and `--explain` with the same meaning as for `check`. The exit codes are the same too, but `--fail-on` defaults to `medium`, so an object missing from one overlay or a config key difference fails the run; pass `--fail-on high` to fail on security differences only. Only the `drift` section of the config applies: per-rule settings under `rules` are for `check`, and naming a drift rule there is an error. Accept a difference with `drift.allowlist` instead. `--base` and `--target` must be different directories, symlinks included. Env var and ConfigMap or Secret values are not compared, only their names, so a clean run does not mean those values match. The JSON report has a `drift` object with the `path` and `overlay` name of each side, `input` describes the target, and `rules` lists the two drift rules.
+It takes `--base` and `--target` (both required), plus `--config`, `--format`, `--report`, `--fail-on`, `--color` and `--explain` with the same meaning as for `check`. The exit codes are the same too, but `--fail-on` defaults to `medium`, so an object missing from one overlay or a config key difference fails the run; pass `--fail-on high` to fail on security differences only. Only the `drift` section of the config applies: per-rule settings under `rules` are for `check`, and naming a drift rule there is an error. Accept a difference with `drift.allowlist` instead. `--base` and `--target` must be different directories, symlinks included. Env var and ConfigMap or Secret values are not compared, only their names, so a clean run does not mean those values match. The JSON report has a `drift` object with the `path` and `overlay` name of each side, `input` describes the target, and `rules` lists the two drift rules. With `--format html` the page names the base and target overlays at the top.
 
 ## Exit codes
 
@@ -100,9 +101,22 @@ Codes 10–13 are distinct from 1 and 2 so a CI job can tell "the tool failed" f
 - run: k8s-doctor check --snapshot snapshot.json --report k8s-doctor.json --fail-on high
 ```
 
+## HTML report
+
+`--format html` writes one self-contained page: CSS and the one small script are inline and it makes no network requests, so it can be attached to a ticket or opened offline. It follows the system light or dark theme and prints cleanly. From the top:
+
+- what was analyzed, or for `drift` the base and target overlays;
+- a count per severity and the totals line;
+- root-cause groups, each linking to its findings (once #17 fills `groups`);
+- a filter bar over the findings: severity, namespace, kind, rule and a free-text search over everything a finding shows, with a count of how many match (shown when there are at least two findings);
+- the findings from most to least severe, each with its resource, rule, message, field path, evidence and explanation;
+- the rules that did not run, and why.
+
+Without JavaScript the filter bar stays hidden and every finding shows. The page is rendered from the same report as the JSON, and holds nothing the JSON does not. Each finding carries its `id` as `data-finding-id`. Suggested patches will appear once #18 drafts them. `--report` still writes the JSON next to it.
+
 ## JSON report
 
-The JSON report is the single source of truth: the terminal output, the HTML report (#19) and the eval harness (#21) are all rendered from it. It is validated by [`internal/report/schema/report.v1.json`](../internal/report/schema/report.v1.json) (JSON Schema draft 2020-12), which `k8s-doctor schema` prints.
+The JSON report is the single source of truth: the terminal output, the HTML report and the eval harness (#21) are all rendered from it. It is validated by [`internal/report/schema/report.v1.json`](../internal/report/schema/report.v1.json) (JSON Schema draft 2020-12), which `k8s-doctor schema` prints.
 
 | Field | Contents |
 |---|---|
