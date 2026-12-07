@@ -290,7 +290,7 @@ func TestBuildPromptIncludesMatchingEventsAndBoundsContext(t *testing.T) {
 	}
 }
 
-func TestHTTPClientRetriesAndRedactsResponse(t *testing.T) {
+func TestHTTPClientRetries(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -312,7 +312,7 @@ func TestHTTPClientRetriesAndRedactsResponse(t *testing.T) {
 	c := &HTTPClient{Endpoint: srv.URL, Model: "test", Retries: 1}
 	p := Prompt{Description: "desc"}
 	got, err := c.Explain(context.Background(), p)
-	if err != nil || got != "token=[REDACTED]" {
+	if err != nil || got != "token: leaked" {
 		t.Fatalf("got %q, err %v", got, err)
 	}
 	if calls != 2 {

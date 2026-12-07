@@ -459,8 +459,9 @@ func (c *HTTPClient) Explain(ctx context.Context, p Prompt) (string, error) {
 				if len(decoded.Choices) == 0 || decoded.Choices[0].Message.Content == "" {
 					return "", errors.New("llm provider returned no explanation")
 				}
-				value := RedactText(decoded.Choices[0].Message.Content)
-				return value, nil
+				// Redaction happens in ExplainFinding, after the reply
+				// is parsed and checked.
+				return decoded.Choices[0].Message.Content, nil
 			}
 		}
 		if attempt < retries {

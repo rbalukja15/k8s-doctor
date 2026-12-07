@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
@@ -39,8 +40,8 @@ func ParseExplanation(raw string) (Explanation, error) {
 	if err := dec.Decode(&e); err != nil {
 		return Explanation{}, fmt.Errorf("%w: reply is not the requested JSON object", ErrUnfaithful)
 	}
-	if dec.More() {
-		return Explanation{}, fmt.Errorf("%w: reply has more than one JSON value", ErrUnfaithful)
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return Explanation{}, fmt.Errorf("%w: reply has text after the JSON object", ErrUnfaithful)
 	}
 	e.FindingID = strings.TrimSpace(e.FindingID)
 	e.Explanation = strings.TrimSpace(e.Explanation)
@@ -75,7 +76,9 @@ func CheckFaithful(e Explanation, p Prompt, snap snapshot.Snapshot) error {
 
 // ExplainFinding asks the provider about one finding and returns the text
 // only when it parses and passes the faithfulness check. A rejected answer
-// returns an error wrapping ErrUnfaithful.
+// returns an error wrapping ErrUnfaithful. The text is redacted last: done
+// on the raw reply, redaction could eat the JSON's closing quote, and a name
+// could hide from the check behind [REDACTED].
 func ExplainFinding(ctx context.Context, c Client, f rules.Finding, description string, snap snapshot.Snapshot) (string, error) {
 	p := BuildPrompt(f, description, snap)
 	raw, err := c.Explain(ctx, p)
@@ -89,7 +92,7 @@ func ExplainFinding(ctx context.Context, c Client, f rules.Finding, description 
 	if err := CheckFaithful(e, p, snap); err != nil {
 		return "", err
 	}
-	return e.Explanation, nil
+	return RedactText(e.Explanation), nil
 }
 
 // resourceNames lists the name of every namespaced object in the snapshot,
@@ -144,15 +147,29 @@ func mentions(text, name string) bool {
 			return false
 		}
 		start, end := i+j, i+j+len(name)
-		if (start == 0 || !nameByte(text[start-1])) && (end == len(text) || !nameByte(text[end])) {
+		if !continuesName(text, start-1, -1) && !continuesName(text, end, 1) {
 			return true
 		}
 		i = start + 1
 	}
 }
 
-// nameByte reports whether b can continue a Kubernetes object name. A dot
-// is left out so that a name ending a sentence still counts.
+// continuesName reports whether the byte at i, next to a candidate match,
+// makes it part of a longer name. A dot does only when another name byte
+// follows it in the same direction (web.config, not "web."), so a name
+// ending a sentence still counts.
+func continuesName(text string, i, dir int) bool {
+	if i < 0 || i >= len(text) {
+		return false
+	}
+	if text[i] == '.' {
+		j := i + dir
+		return j >= 0 && j < len(text) && nameByte(text[j])
+	}
+	return nameByte(text[i])
+}
+
+// nameByte reports whether b can be part of a Kubernetes object name.
 func nameByte(b byte) bool {
 	return b == '-' || b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }

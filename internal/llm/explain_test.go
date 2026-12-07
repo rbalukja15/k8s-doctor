@@ -24,8 +24,9 @@ func explainSnap() (snapshot.Snapshot, rules.Finding) {
 				{Kind: "Deployment", ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web"}},
 				{Kind: "Deployment", ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "api"}},
 			},
-			Services: []snapshot.Service{{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "payments-gateway"}}},
-			Secrets:  []snapshot.ConfigRef{{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web-tls"}}},
+			Services:   []snapshot.Service{{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "payments-gateway"}}},
+			Secrets:    []snapshot.ConfigRef{{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web-tls"}}},
+			ConfigMaps: []snapshot.ConfigRef{{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web.config"}}},
 		},
 	}
 	f := rules.Finding{
@@ -51,11 +52,12 @@ func TestParseExplanation(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		"prose":       "The image tag is mutable.",
-		"no id":       `{"explanation":"Pin the tag."}`,
-		"no text":     `{"finding_id":"abc123","explanation":"  "}`,
-		"two objects": `{"finding_id":"abc123","explanation":"a"} {"finding_id":"x","explanation":"b"}`,
-		"array":       `[{"finding_id":"abc123","explanation":"a"}]`,
+		"prose":          "The image tag is mutable.",
+		"no id":          `{"explanation":"Pin the tag."}`,
+		"no text":        `{"finding_id":"abc123","explanation":"  "}`,
+		"trailing brace": `{"finding_id":"abc123","explanation":"a"}}`,
+		"two objects":    `{"finding_id":"abc123","explanation":"a"} {"finding_id":"x","explanation":"b"}`,
+		"array":          `[{"finding_id":"abc123","explanation":"a"}]`,
 	}
 	for name, raw := range bad {
 		if _, err := ParseExplanation(raw); !errors.Is(err, ErrUnfaithful) {
@@ -75,6 +77,8 @@ func TestCheckFaithful(t *testing.T) {
 		{"grounded", Explanation{"abc123", "Deployment web in shop runs container app from the latest tag, so pods can differ."}, true},
 		{"sentence end", Explanation{"abc123", "This affects web."}, true},
 		{"longer name is not web", Explanation{"abc123", "Nothing here is about web-canary."}, true},
+		{"hidden dotted name", Explanation{"abc123", "Deployment web reads web.config at start."}, false},
+		{"dotted name ends a sentence", Explanation{"abc123", "This is about web."}, true},
 		{"namespace as a word", Explanation{"abc123", "By default, web pulls the image only once per node."}, true},
 		{"wrong id", Explanation{"zzz", "Deployment web runs latest."}, false},
 		{"other workload", Explanation{"abc123", "Deployment web and api both run latest."}, false},
@@ -114,5 +118,19 @@ func TestExplainFinding(t *testing.T) {
 	}
 	if _, err := ExplainFinding(context.Background(), replyClient("plain prose"), f, "", snap); !errors.Is(err, ErrUnfaithful) {
 		t.Errorf("unstructured answer: err = %v", err)
+	}
+}
+
+// TestExplainFindingRedactsAfterChecking checks a credential-like phrase at
+// the end of the text is redacted without breaking the JSON around it, and
+// that the redacted text is what the report gets.
+func TestExplainFindingRedactsAfterChecking(t *testing.T) {
+	snap, f := explainSnap()
+	text, err := ExplainFinding(context.Background(), replyClient(`{"finding_id":"abc123","explanation":"Pin web. Rotate the password: hunter2"}`), f, "", snap)
+	if err != nil {
+		t.Fatalf("a sound reply was rejected: %v", err)
+	}
+	if text != "Pin web. Rotate the password=[REDACTED]" {
+		t.Errorf("text = %q", text)
 	}
 }
