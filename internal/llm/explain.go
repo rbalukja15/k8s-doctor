@@ -57,6 +57,12 @@ func ParseExplanation(raw string) (Explanation, error) {
 // contain. It catches mix-ups with other objects in the snapshot; it does
 // not catch a name the model invents, or a claim that is simply wrong.
 //
+// "Contained" means anywhere in the prompt text, image names and labels
+// included. A neighbor called redis therefore passes when the finding's
+// workload runs a redis image. The finding_id echo is required by the
+// output format (#16); with one finding per prompt it mostly catches a
+// model that ignored the format.
+//
 // Names are matched as whole words, case-sensitively, the way Kubernetes
 // spells them. A resource called like an ordinary word ("cache") can make a
 // sound explanation fail; the rule description then stands in, which is the

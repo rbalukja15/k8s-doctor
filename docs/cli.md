@@ -78,7 +78,9 @@ an answer that is not that object, whose `finding_id` is not the finding it
 was asked about, or that names a namespaced object from the snapshot that
 was not in the prompt (a neighboring Deployment, a Secret whose name was
 redacted). Namespace names are not checked, since "default" is also an
-ordinary word. The check catches mix-ups with other objects in the
+ordinary word. A name counts as shown when it appears anywhere in the
+prompt text, so a neighbor named `redis` passes when the workload runs a
+`redis` image. The check catches mix-ups with other objects in the
 snapshot. It does not catch a name the model invents or a claim that is
 simply wrong, so a high pass rate is not a hallucination rate. Names are matched as whole,
 case-sensitive words, so an object named like an ordinary word can cause a
