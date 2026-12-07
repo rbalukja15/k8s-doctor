@@ -1,6 +1,7 @@
 // Package eval measures detection quality over the labeled fixtures:
 // precision and recall per rule category, and the false-positive rate on
-// fixtures that should stay quiet. It runs offline and never calls an LLM.
+// fixtures that should stay quiet. Run runs offline; RunFaithfulness is the
+// opt-in LLM half (make eval-llm).
 package eval
 
 import (

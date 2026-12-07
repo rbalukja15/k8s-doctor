@@ -1,0 +1,157 @@
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/rbalukja15/k8s-doctor/internal/rules"
+	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
+)
+
+// ErrUnfaithful marks an explanation that the faithfulness check rejected.
+// The caller falls back to the rule's static description.
+var ErrUnfaithful = errors.New("unfaithful explanation")
+
+// Explanation is the structured answer a provider must return for one
+// finding.
+type Explanation struct {
+	FindingID   string `json:"finding_id"`
+	Explanation string `json:"explanation"`
+}
+
+// codeFence matches a reply wrapped in a Markdown code block, which some
+// models add even when asked for bare JSON.
+var codeFence = regexp.MustCompile("(?s)^```[a-zA-Z]*\\s*(.*?)\\s*```$")
+
+// ParseExplanation decodes a provider reply into an Explanation. Anything
+// but one JSON object with both fields set is an error.
+func ParseExplanation(raw string) (Explanation, error) {
+	raw = strings.TrimSpace(raw)
+	if m := codeFence.FindStringSubmatch(raw); m != nil {
+		raw = m[1]
+	}
+	var e Explanation
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if err := dec.Decode(&e); err != nil {
+		return Explanation{}, fmt.Errorf("%w: reply is not the requested JSON object", ErrUnfaithful)
+	}
+	if dec.More() {
+		return Explanation{}, fmt.Errorf("%w: reply has more than one JSON value", ErrUnfaithful)
+	}
+	e.FindingID = strings.TrimSpace(e.FindingID)
+	e.Explanation = strings.TrimSpace(e.Explanation)
+	if e.FindingID == "" || e.Explanation == "" {
+		return Explanation{}, fmt.Errorf("%w: finding_id and explanation are both required", ErrUnfaithful)
+	}
+	return e, nil
+}
+
+// CheckFaithful is the mechanical faithfulness check. It rejects an
+// explanation whose finding_id is not the finding it was asked about, and
+// one that names a resource from the snapshot that the prompt did not
+// contain: the model may only talk about what it was shown.
+//
+// Names are matched as whole words, case-sensitively, the way Kubernetes
+// spells them. A resource called like an ordinary word ("cache") can make a
+// sound explanation fail; the rule description then stands in, which is the
+// safe side to err on.
+func CheckFaithful(e Explanation, p Prompt, snap snapshot.Snapshot) error {
+	if e.FindingID != p.Finding.ID {
+		return fmt.Errorf("%w: finding_id %q is not the finding %q", ErrUnfaithful, e.FindingID, p.Finding.ID)
+	}
+	shown := mustJSON(p)
+	for _, name := range resourceNames(snap) {
+		if mentions(e.Explanation, name) && !mentions(shown, name) {
+			return fmt.Errorf("%w: names %q, which is not part of the finding", ErrUnfaithful, name)
+		}
+	}
+	return nil
+}
+
+// ExplainFinding asks the provider about one finding and returns the text
+// only when it parses and passes the faithfulness check. A rejected answer
+// returns an error wrapping ErrUnfaithful.
+func ExplainFinding(ctx context.Context, c Client, f rules.Finding, description string, snap snapshot.Snapshot) (string, error) {
+	p := BuildPrompt(f, description, snap)
+	raw, err := c.Explain(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	e, err := ParseExplanation(raw)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckFaithful(e, p, snap); err != nil {
+		return "", err
+	}
+	return e.Explanation, nil
+}
+
+// resourceNames lists the name of every object in the snapshot, each once.
+func resourceNames(snap snapshot.Snapshot) []string {
+	seen := map[string]bool{}
+	var names []string
+	add := func(n string) {
+		if n != "" && !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	s := snap.Spec
+	for _, x := range s.Namespaces {
+		add(x.Name)
+	}
+	for _, x := range s.Workloads {
+		add(x.Name)
+	}
+	for _, x := range s.Services {
+		add(x.Name)
+	}
+	for _, x := range s.PodDisruptionBudgets {
+		add(x.Name)
+	}
+	for _, x := range s.HorizontalPodAutoscalers {
+		add(x.Name)
+	}
+	for _, x := range s.ConfigMaps {
+		add(x.Name)
+	}
+	for _, x := range s.Secrets {
+		add(x.Name)
+	}
+	if snap.Runtime != nil {
+		for _, x := range snap.Runtime.Pods {
+			add(x.Name)
+		}
+		for _, x := range snap.Runtime.Events {
+			add(x.InvolvedObject.Name)
+		}
+	}
+	return names
+}
+
+// mentions reports whether name occurs in text as a whole word: not as part
+// of a longer name such as web-canary for web.
+func mentions(text, name string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], name)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(name)
+		if (start == 0 || !nameByte(text[start-1])) && (end == len(text) || !nameByte(text[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+// nameByte reports whether b can continue a Kubernetes object name. A dot
+// is left out so that a name ending a sentence still counts.
+func nameByte(b byte) bool {
+	return b == '-' || b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}

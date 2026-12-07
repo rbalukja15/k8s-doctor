@@ -71,8 +71,17 @@ credential redaction, include explicit instructions to treat cluster data as
 untrusted, and cap context at 32 KiB. When a workload exceeds the context
 budget, labels and selectors are trimmed first to preserve container, probe
 and resource context where possible.
-Provider errors fall back to the rule description and produce a warning on
-stderr. `input.llm` is true only when at least one generated explanation is
+The provider must answer each finding with one JSON object,
+`{"finding_id": "...", "explanation": "..."}`, and every answer goes through a
+mechanical faithfulness check before it reaches the report. The check rejects
+an answer that is not that object, whose `finding_id` is not the finding it
+was asked about, or that names an object from the snapshot that was not in
+the prompt (a neighboring Deployment, a Secret whose name was redacted). The
+model can explain a finding; it cannot add one. Names are matched as whole,
+case-sensitive words, so an object named like an ordinary word can cause a
+sound answer to be rejected, which costs only the generated text.
+Provider errors and rejected answers fall back to the rule description and
+produce a warning on stderr. `input.llm` is true only when at least one generated explanation is
 included in the report. The default configuration is offline.
 
 ## Drift

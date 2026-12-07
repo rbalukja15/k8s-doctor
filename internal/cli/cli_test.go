@@ -249,11 +249,9 @@ func TestLLMFailureWarnsAndFallsBackToRuleExplanation(t *testing.T) {
 }
 
 func TestLLMSuccessMarksReportUsed(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"A generated explanation."}}]}`))
-	}))
-	defer server.Close()
+	server := explainServer(t, func(id string) string {
+		return `{"finding_id":"` + id + `","explanation":"A generated explanation."}`
+	})
 	configPath := writeLLMConfig(t)
 
 	var out, errOut bytes.Buffer
@@ -271,6 +269,59 @@ func TestLLMSuccessMarksReportUsed(t *testing.T) {
 	}
 	if errOut.Len() != 0 {
 		t.Fatalf("unexpected warning on success: %q", errOut.String())
+	}
+}
+
+// explainServer is a provider that answers each request with reply(id),
+// where id is the finding the request is about.
+func explainServer(t *testing.T, reply func(id string) string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct{ Role, Content string } `json:"messages"`
+		}
+		var prompt struct {
+			Finding struct{ ID string } `json:"finding"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 ||
+			json.Unmarshal([]byte(req.Messages[len(req.Messages)-1].Content), &prompt) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		content, _ := json.Marshal(reply(prompt.Finding.ID))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":` + string(content) + `}}]}`))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// TestLLMUnfaithfulAnswerFallsBack checks an answer about another finding
+// is rejected and the rule description used instead.
+func TestLLMUnfaithfulAnswerFallsBack(t *testing.T) {
+	server := explainServer(t, func(string) string {
+		return `{"finding_id":"some-other-finding","explanation":"Something else entirely."}`
+	})
+	var out, errOut bytes.Buffer
+	env := cli.Env{Stdout: &out, Stderr: &errOut, Getenv: llmTestEnv(server.URL)}
+	code := cli.RunEnv([]string{"check", "--snapshot", highFix, "--config", writeLLMConfig(t), "--format", "json", "--llm"}, env)
+	if code != cli.ExitFindingHigh {
+		t.Fatalf("code %d; stderr %q", code, errOut.String())
+	}
+	var got report.Report
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Input.LLM {
+		t.Error("report claims the LLM was used although every answer was rejected")
+	}
+	for _, f := range got.Findings {
+		if f.Explanation.Source != report.SourceRule || strings.Contains(f.Explanation.Text, "Something else") {
+			t.Errorf("finding %s kept an unfaithful explanation: %+v", f.ID, f.Explanation)
+		}
+	}
+	if !strings.Contains(errOut.String(), "unfaithful explanation") {
+		t.Errorf("warning does not say the answer was rejected: %q", errOut.String())
 	}
 }
 

@@ -58,6 +58,10 @@ test-kind: build $(BIN)/kind ## Run the cluster collector against a kind cluster
 eval: ## Measure detection precision/recall over the fixtures, offline
 	go run ./cmd/eval -fixtures fixtures -strict
 
+.PHONY: eval-llm
+eval-llm: ## Also explain every fixture finding with the configured LLM and report the faithfulness pass rate
+	go run ./cmd/eval -fixtures fixtures -llm $(if $(CONFIG),-config $(CONFIG))
+
 .PHONY: demo
 demo: ## Diagnose a kind cluster with seeded problems (stub until #23)
 	@echo "make demo: not implemented yet (tracked in #23)."
