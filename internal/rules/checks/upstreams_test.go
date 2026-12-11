@@ -11,18 +11,19 @@ import (
 func TestInCluster(t *testing.T) {
 	ns := map[string]bool{"shop": true, "auth": true}
 	for host, want := range map[string]string{
-		"catalog":                         "shop/catalog",
-		"keycloak.auth":                   "auth/keycloak",
-		"keycloak.auth.svc":               "auth/keycloak",
-		"keycloak.auth.svc.cluster.local": "auth/keycloak",
-		"keycloak.unknown":                "",
-		"example.com":                     "",
-		"api.example.com":                 "",
-		"10.0.0.1":                        "",
-		"keycloak.elsewhere.svc":          "elsewhere/keycloak",
-		"a.b.svc.example.com":             "",
-		"localhost":                       "",
-		"::1":                             "",
+		"catalog":                          "shop/catalog",
+		"keycloak.auth":                    "auth/keycloak",
+		"keycloak.auth.svc":                "auth/keycloak",
+		"keycloak.auth.svc.cluster.local":  "auth/keycloak",
+		"keycloak.unknown":                 "",
+		"example.com":                      "",
+		"api.example.com":                  "",
+		"10.0.0.1":                         "",
+		"keycloak.elsewhere.svc":           "elsewhere/keycloak",
+		"a.b.svc.example.com":              "",
+		"localhost":                        "",
+		"keycloak.auth.svc.cluster.local.": "auth/keycloak",
+		"::1":                              "",
 	} {
 		svc, n, ok := inCluster(host, "shop", ns)
 		got := ""
