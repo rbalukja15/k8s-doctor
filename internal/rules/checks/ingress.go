@@ -134,23 +134,13 @@ func newKongPluginMissing() rules.Rule {
 }
 
 func (r kongPluginMissing) Evaluate(s *snapshot.Snapshot) []rules.Finding {
-	namespaced := map[string]bool{}
-	cluster := map[string]bool{}
-	for i := range s.Spec.KongPlugins {
-		k := &s.Spec.KongPlugins[i]
-		if k.Kind == snapshot.KindKongClusterPlugin {
-			cluster[k.Name] = true
-		} else {
-			namespaced[k.Namespace+"/"+k.Name] = true
-		}
-	}
+	lookup := kongPluginLookup(s)
 	var out []rules.Finding
 	for i := range s.Spec.Ingresses {
 		ing := &s.Spec.Ingresses[i]
 		missing := map[string]bool{}
-		for _, name := range strings.Split(ing.Annotations[annotationKongPlugins], ",") {
-			name = strings.TrimSpace(name)
-			if name != "" && !namespaced[ing.Namespace+"/"+name] && !cluster[name] {
+		for _, name := range pluginNames(ing) {
+			if lookup(ing.Namespace, name) == nil {
 				missing[name] = true
 			}
 		}
@@ -164,6 +154,39 @@ func (r kongPluginMissing) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			Message:   "Ingress " + ing.Name + " uses Kong plugin " + strings.Join(names, ", ") + ", which is not in the output",
 			Evidence:  map[string]string{"missing": strings.Join(names, ","), "annotation": ing.Annotations[annotationKongPlugins]},
 		})
+	}
+	return out
+}
+
+// kongPluginLookup resolves a plugin name the way Kong does for an
+// Ingress: a KongPlugin in the Ingress's namespace first, then a
+// KongClusterPlugin.
+func kongPluginLookup(s *snapshot.Snapshot) func(namespace, name string) *snapshot.KongPlugin {
+	namespaced := map[string]*snapshot.KongPlugin{}
+	cluster := map[string]*snapshot.KongPlugin{}
+	for i := range s.Spec.KongPlugins {
+		k := &s.Spec.KongPlugins[i]
+		if k.Kind == snapshot.KindKongClusterPlugin {
+			cluster[k.Name] = k
+		} else {
+			namespaced[k.Namespace+"/"+k.Name] = k
+		}
+	}
+	return func(namespace, name string) *snapshot.KongPlugin {
+		if k := namespaced[namespace+"/"+name]; k != nil {
+			return k
+		}
+		return cluster[name]
+	}
+}
+
+// pluginNames splits the konghq.com/plugins annotation.
+func pluginNames(ing *snapshot.Ingress) []string {
+	var out []string
+	for _, name := range strings.Split(ing.Annotations[annotationKongPlugins], ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
 	}
 	return out
 }
