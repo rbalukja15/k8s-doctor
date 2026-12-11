@@ -1,0 +1,5 @@
+description: "A namePrefix overlay whose Ingress names the plugin by its prefixed name."
+kind: near-miss
+rules:
+  - kong-plugin-missing
+findings: []

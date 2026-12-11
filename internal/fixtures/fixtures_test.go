@@ -35,7 +35,11 @@ func TestFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			d := f.Compare(engine.Run(snap))
+			e, err := f.Engine(reg, engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := f.Compare(e.Run(snap))
 			for _, k := range d.Missing {
 				t.Errorf("missing finding (false negative): %s", fmtKey(k))
 			}

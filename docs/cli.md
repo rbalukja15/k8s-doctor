@@ -48,7 +48,7 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--skip-secrets` | off | With `--cluster`, do not list Secrets, so the identity needs no access to them. |
 | `--timeout` | `2m` | Time limit for collecting from the cluster. |
 | `--manifests <dir>` | | Analyze a folder of plain manifests, or a kustomize overlay built in-process. |
-| `--config <file>` | `./.k8s-doctor.yaml` if present | Rule toggles and severity overrides ([rules](rules.md#configuring-rules)). |
+| `--config <file>` | `./.k8s-doctor.yaml` if present | Rule toggles, severity overrides and rule params ([rules](rules.md#configuring-rules)). |
 | `--enable-rule`, `--disable-rule` | | Rule IDs, repeatable or comma-separated. Applied on top of the config file. Naming a rule in both is an error. |
 | `--format` | `text` | `text`, `json` or `html`. |
 | `--report <file>` | | Also write the JSON report to a file, whatever `--format` is. |

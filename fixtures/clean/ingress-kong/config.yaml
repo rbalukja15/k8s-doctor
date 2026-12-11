@@ -1,0 +1,6 @@
+rules:
+  ingress-issuer-mismatch:
+    params:
+      issuerByClass:
+        kong-a: issuer-a
+        kong-b: issuer-b

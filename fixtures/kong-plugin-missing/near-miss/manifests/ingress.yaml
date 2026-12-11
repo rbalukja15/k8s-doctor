@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: admin
+  annotations:
+    konghq.com/plugins: acme-ip-allow
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: admin.acme.internal.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: ip-allow}
+plugin: ip-restriction
+config:
+  allow: [192.0.2.0/24]

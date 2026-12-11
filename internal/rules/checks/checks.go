@@ -14,6 +14,7 @@ const (
 	CategoryAvailability = "availability"
 	CategorySecurity     = "security"
 	CategoryHygiene      = "hygiene"
+	CategoryIngress      = "ingress"
 )
 
 // All returns a new instance of every built-in rule.
@@ -40,6 +41,8 @@ func All() []rules.Rule {
 		newSpreadMissing(),
 		newHPAMissingRequests(),
 		newAPIRemoved(),
+		newIssuerMismatch(),
+		newKongPluginMissing(),
 	}
 }
 

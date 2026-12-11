@@ -25,6 +25,8 @@ Run `k8s-doctor rules` for the list built into your binary.
 | `spread-missing` | availability | low | manifest, cluster | A Deployment or StatefulSet running at least 2 replicas with no `topologySpreadConstraints` and no pod anti-affinity. Low, because the scheduler's default spreading already applies. |
 | `hpa-missing-requests` | resources | high | manifest, cluster | An HPA that scales on CPU or memory utilization while a container of its target has no request for that resource, so the HPA cannot compute utilization. A limit counts as a request. Every HPA on a target is checked. LimitRange default requests are not seen. |
 | `api-version-removed` | hygiene | high | manifest | A manifest written against an API version Kubernetes has removed (for example `extensions/v1beta1` Deployments, `policy/v1beta1` PDBs, `autoscaling/v2beta2` HPAs), from a static table. Cluster mode is skipped: the API server answers at whatever version is asked for. |
+| `ingress-issuer-mismatch` | ingress | high | manifest | An Ingress on a class listed in `params.issuerByClass` whose `cert-manager.io/cluster-issuer` (or `issuer`) annotation names a different issuer, or that has TLS and no issuer annotation. Classes not in the map are not judged. Needs params. |
+| `kong-plugin-missing` | ingress | high | manifest | An Ingress whose `konghq.com/plugins` annotation names a plugin that is neither a KongPlugin in its namespace nor a KongClusterPlugin in the output. One finding per Ingress, listing every missing name. |
 
 ## Configuring rules
 
@@ -39,5 +41,28 @@ rules:
 ```
 
 Severity overrides do not change finding IDs.
+
+Some rules need values only you know, such as which hosts are internal or which issuer goes with which ingress class. They take them under `params`:
+
+```yaml
+rules:
+  some-rule-id:
+    params:
+      patterns:
+        - "*.internal.example.com"
+```
+
+`k8s-doctor rules` marks the rules that take params and prints each one's fields with an example. Params are checked when the config loads: a misspelled key or a wrong type is an error that names the rule and the key, and `params` on a rule that takes none is an error too. A rule that needs params and has none is listed once under "not run" with the reason, and does not run. A disabled rule's params are not checked, so `enabled: false` always gets past them. Keys are matched the way Go's `encoding/json` matches them, which ignores case. `ingress-issuer-mismatch` takes params:
+
+```yaml
+rules:
+  ingress-issuer-mismatch:
+    params:
+      issuerByClass:
+        kong: letsencrypt-kong
+        nginx: letsencrypt-nginx
+```
+
+The ingress rules run in manifest mode only for now; the cluster collector does not list Ingresses or Kong plugins yet (#43).
 
 Overlay drift is configured in the same file, under `drift`; see [drift.md](drift.md).

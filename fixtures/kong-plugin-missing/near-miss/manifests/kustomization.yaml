@@ -1,0 +1,6 @@
+# A tenant overlay: namePrefix renames the plugin, and the annotation uses
+# the prefixed name, so it resolves.
+namePrefix: acme-
+namespace: shop
+resources:
+  - ingress.yaml

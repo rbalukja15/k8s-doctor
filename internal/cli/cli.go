@@ -85,7 +85,7 @@ func RunEnv(args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "k8s-doctor", version.Version)
 		return ExitOK
 	case "rules":
-		return listRules(env.Stdout)
+		return listRules(env.Stdout, checks.Registry())
 	case "schema":
 		if _, err := env.Stdout.Write(report.Schema); err != nil {
 			return ExitError
@@ -106,18 +106,40 @@ func RunEnv(args []string, env Env) int {
 	return ExitUsage
 }
 
-func listRules(stdout io.Writer) int {
+// listRules prints the rule table, then the params of every rule that takes
+// them, with an example config block.
+func listRules(stdout io.Writer, reg *rules.Registry) int {
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSEVERITY\tCATEGORY\tMODES")
-	for _, r := range checks.Registry().All() {
+	fmt.Fprintln(tw, "ID\tSEVERITY\tCATEGORY\tMODES\tPARAMS")
+	var withParams []rules.ParamRule
+	for _, r := range reg.All() {
 		modes := make([]string, len(r.Modes()))
 		for i, m := range r.Modes() {
 			modes[i] = string(m)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID(), r.Severity(), r.Category(), strings.Join(modes, ","))
+		params := "-"
+		if pr, ok := r.(rules.ParamRule); ok {
+			params = "yes"
+			withParams = append(withParams, pr)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.ID(), r.Severity(), r.Category(), strings.Join(modes, ","), params)
 	}
 	if err := tw.Flush(); err != nil {
 		return ExitError
+	}
+	for _, pr := range withParams {
+		fmt.Fprintf(stdout, "\n%s params:\n", pr.ID())
+		tw = tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		for _, f := range rules.ParamFields(pr) {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\n", f.Name, f.Type, f.Description)
+		}
+		if err := tw.Flush(); err != nil {
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "  example (.k8s-doctor.yaml):\n    rules:\n      %s:\n        params:\n", pr.ID())
+		for _, line := range strings.Split(strings.TrimRight(pr.ParamsExample(), "\n"), "\n") {
+			fmt.Fprintf(stdout, "          %s\n", line)
+		}
 	}
 	return ExitOK
 }

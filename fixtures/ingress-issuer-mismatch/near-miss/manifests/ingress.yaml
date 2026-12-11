@@ -1,0 +1,40 @@
+# The legacy class annotation and a namespaced issuer, matching the mapping.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: legacy
+  namespace: shop
+  annotations:
+    kubernetes.io/ingress.class: kong-b
+    cert-manager.io/issuer: issuer-b
+spec:
+  tls:
+    - hosts: [legacy.example.com]
+      secretName: legacy-tls
+  rules:
+    - host: legacy.example.com
+---
+# A class nobody configured: not judged, whatever its issuer.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: other-controller
+  namespace: shop
+  annotations:
+    cert-manager.io/cluster-issuer: issuer-a
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [other.example.com]
+      secretName: other-tls
+---
+# No TLS, so no issuer is needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: plain-http
+  namespace: shop
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: http.example.com

@@ -2,12 +2,26 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Ingress rules (#46)
+
+- `ingress-issuer-mismatch` maps each ingress class to the cert-manager issuer its Ingresses must use, from rule params. Only mapped classes are judged, so a repo with a class nobody configured gets no noise. TLS with no issuer annotation on a mapped class is flagged too, since the certificate then never gets requested.
+- `kong-plugin-missing` resolves `konghq.com/plugins` names against KongPlugins in the Ingress's namespace and KongClusterPlugins, after kustomize has run, so a `namePrefix` that renamed the plugin but not the annotation shows up.
+- Fixtures can carry a `config.yaml` beside `expected.yaml`; the fixture tests and `make eval` load it, which is how a rule with required params gets tested.
+- Both rules are manifest-only until the cluster collector lists these kinds.
+
 ## 2026-12-11: More kinds in the snapshot (#43, manifest mode)
 
 - Ingress, NetworkPolicy, SealedSecret and KongPlugin/KongClusterPlugin get typed models; every other object is kept as a sanitized generic object, as ADR-0003 decides. Snapshot schema is now `v1alpha2`; `v1alpha1` snapshots still load.
 - SealedSecret ciphertext, template data and Kong plugin config values decode into the same value-discarding type as Secret data, so they are never held as strings.
 - Generic specs are walked once: credential-looking keys are redacted whatever the value's type (keys ending in `name` kept, so `secretName` survives), `{name, value}` entries lose their value under env-like keys (`env`, `extraEnv`, `envVars`, `environment`, ...) and `parameters`, but not elsewhere, since HTTPRoute header matches have the same shape and are routing data; env maps keep only their keys, Helm `values` blobs are redacted, and URLs lose userinfo and `?token=` style values. Annotations on every kind get the same key and URL treatment. An unmodeled document that does not decode, has no name (a `values.yaml` with a `kind:` key) or repeats an object (one Application per environment folder) is skipped, keeping the first, since those kinds were skipped entirely before. `last-applied-configuration` is dropped everywhere; KongCredential is metadata only; specs over 64 KiB are left out with a note.
 - Selectors keep `nil` (absent) apart from `{}` (everything), since a NetworkPolicy with `podSelector: {}` means every pod.
+
+## 2026-12-11: Rule parameters (#45)
+
+- Rules that need user values implement `rules.ParamRule`: a typed params struct, `WithParams` returning a configured copy, and a YAML example. The registry keeps the unconfigured rule; the engine configures each one once per run.
+- The engine decodes `rules.<id>.params` with unknown fields disallowed and rewrites `encoding/json` errors into config terms (`unknown key "nmes"`, `limit: must be an integer, not string`), prefixed with the rule ID.
+- A rule that cannot run without params says so through `ErrParamsRequired` and is reported once under "not run". A disabled rule is never asked for params.
+- `k8s-doctor rules` gets a PARAMS column and, for each rule with params, its fields (from `json` names and `doc` struct tags) and an example config block.
 
 ## 2026-12-07: LLM explanations with a faithfulness check
 

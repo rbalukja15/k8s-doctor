@@ -20,6 +20,7 @@ Every directory containing an `expected.yaml` is a fixture; `e2e/` and `drift/` 
 
 - `snapshot.json`: a snapshot in the format from [ADR-0002](../docs/adr/0002-collector-and-snapshot.md). Required for cluster-only rules, which need the `runtime` section.
 - `manifests/`: plain manifests or a kustomize overlay, read through the manifest collector exactly as `--manifests` would. Overlays can share bases from `fixtures/_bases/`, which holds no `expected.yaml` and so is not a fixture itself.
+- `config.yaml` (optional): a config file in the `.k8s-doctor.yaml` format, loaded for this fixture only. Rules that need params get them here.
 
 ## `expected.yaml`
 

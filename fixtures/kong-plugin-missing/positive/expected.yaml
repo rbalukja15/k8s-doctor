@@ -1,0 +1,8 @@
+description: "An Ingress naming a KongPlugin that exists only in another namespace, next to a KongClusterPlugin that resolves."
+kind: positive
+rules:
+  - kong-plugin-missing
+findings:
+  - rule: kong-plugin-missing
+    resource: Ingress/shop/admin
+    field: metadata.annotations[konghq.com/plugins]

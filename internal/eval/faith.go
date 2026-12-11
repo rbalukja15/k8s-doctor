@@ -53,7 +53,11 @@ func RunFaithfulness(ctx context.Context, root string, reg *rules.Registry, clie
 		if err != nil {
 			return nil, fmt.Errorf("fixture %s: %w", fx.Name, err)
 		}
-		for _, f := range engine.Run(snap).Findings {
+		e, err := fx.Engine(reg, engine)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range e.Run(snap).Findings {
 			rule, ok := reg.Get(f.RuleID)
 			if !ok {
 				return nil, fmt.Errorf("fixture %s: rule %q is not registered", fx.Name, f.RuleID)

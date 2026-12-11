@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
+	"github.com/rbalukja15/k8s-doctor/internal/config"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
@@ -24,6 +25,9 @@ const (
 	ExpectedFile = "expected.yaml"
 	SnapshotFile = "snapshot.json"
 	ManifestsDir = "manifests"
+	// ConfigFile is an optional .k8s-doctor.yaml for the fixture, for
+	// rules that take params.
+	ConfigFile = "config.yaml"
 	// E2EDir holds end-to-end repository layouts (see e2e.go), which
 	// Discover skips.
 	E2EDir = "e2e"
@@ -173,6 +177,24 @@ func (f *Fixture) Snapshot() (*snapshot.Snapshot, error) {
 		return collector.Manifests(dir)
 	}
 	return snapshot.Load(filepath.Join(f.Dir, SnapshotFile))
+}
+
+// Engine returns the engine to run the fixture with: one built from its
+// config.yaml when it has one, otherwise def.
+func (f *Fixture) Engine(reg *rules.Registry, def *rules.Engine) (*rules.Engine, error) {
+	path := filepath.Join(f.Dir, ConfigFile)
+	if _, err := os.Stat(path); err != nil {
+		return def, nil
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return nil, fmt.Errorf("fixture %s: %w", f.Name, err)
+	}
+	e, err := rules.NewEngine(reg, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("fixture %s: %w", f.Name, err)
+	}
+	return e, nil
 }
 
 // Diff is the difference between expected and actual findings.
