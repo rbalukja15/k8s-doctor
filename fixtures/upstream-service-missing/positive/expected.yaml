@@ -1,4 +1,4 @@
-description: "A misspelled short Service name, a misspelled svc.ns host, and an APISIX node naming a Service that is not in the output."
+description: "A misspelled short Service name, a misspelled svc.ns host, and an APISIX node naming a Service that is not in the output, and a route with two misspelled nodes."
 kind: positive
 rules:
   - upstream-service-missing
@@ -11,4 +11,10 @@ findings:
     field: data[KEYCLOAK_URL]
   - rule: upstream-service-missing
     resource: ConfigMap/shop/gateway
-    field: data[apisix.yaml].upstreams[id=orders].nodes
+    field: data[apisix.yaml].upstreams[id=orders].nodes[orders.shop.svc.cluster.local:8080]
+  - rule: upstream-service-missing
+    resource: ConfigMap/shop/gateway
+    field: data[apisix.yaml].routes[id=/items].upstream.nodes[cataog:80]
+  - rule: upstream-service-missing
+    resource: ConfigMap/shop/gateway
+    field: data[apisix.yaml].routes[id=/items].upstream.nodes[ordrs:80]

@@ -8,4 +8,4 @@ findings:
     field: data[OIDC_ISSUER_URL]
   - rule: gateway-internal-https
     resource: ConfigMap/shop/gateway
-    field: data[apisix.yaml].routes[id=login].upstream.nodes
+    field: data[apisix.yaml].routes[id=login].upstream.nodes[auth.example.com:443]
