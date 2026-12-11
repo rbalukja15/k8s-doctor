@@ -73,7 +73,24 @@ func (i *inputOptions) collectContext(name string) (*snapshot.Snapshot, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), i.timeout)
 	defer cancel()
-	return collector.Cluster(ctx, clients, opts)
+	// client-go starts exec credential plugins without the request's
+	// context, so a plugin waiting for a login would outlive --timeout.
+	// Stop waiting at the deadline and leave the collection behind.
+	type result struct {
+		snap *snapshot.Snapshot
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		snap, err := collector.Cluster(ctx, clients, opts)
+		done <- result{snap, err}
+	}()
+	select {
+	case r := <-done:
+		return r.snap, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func contextLabel(name string) string {

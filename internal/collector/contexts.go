@@ -51,8 +51,11 @@ func ClassifyError(err error) string {
 	if apierrors.IsUnauthorized(err) {
 		return FailureAuth
 	}
+	// Other API status errors come from a server that accepted the
+	// credentials; text they quote says nothing about them.
+	var status apierrors.APIStatus
 	text := strings.ToLower(err.Error())
-	if slices.ContainsFunc(authMarkers, func(m string) bool { return strings.Contains(text, m) }) {
+	if !errors.As(err, &status) && slices.ContainsFunc(authMarkers, func(m string) bool { return strings.Contains(text, m) }) {
 		return FailureAuth
 	}
 	var netErr net.Error

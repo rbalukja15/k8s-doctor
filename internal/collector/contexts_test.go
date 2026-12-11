@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
 )
 
@@ -181,5 +183,12 @@ func TestDescribeAuthPluginCause(t *testing.T) {
 		if strings.Contains(msg, "s3cr3t") {
 			t.Errorf("token leaked: %s", msg)
 		}
+	}
+}
+
+func TestStatusErrorTextIsNotAuth(t *testing.T) {
+	err := apierrors.NewInternalError(errors.New("webhook said: token expired for exec plugin"))
+	if class := collector.ClassifyError(err); class != collector.FailureOther {
+		t.Errorf("got %s", class)
 	}
 }

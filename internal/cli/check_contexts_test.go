@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/cli"
 	"github.com/rbalukja15/k8s-doctor/internal/report"
@@ -176,5 +178,44 @@ func TestCheckContextsDuplicates(t *testing.T) {
 	var rep report.MultiReport
 	if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Targets) != 1 || rep.Targets[0].Path != "prod" {
 		t.Errorf("targets %+v, %v", rep.Targets, err)
+	}
+}
+
+// TestCheckContextsHangingPlugin checks that --timeout stops a credential
+// plugin that never returns (one waiting for a browser login, say).
+func TestCheckContextsHangingPlugin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell plugin")
+	}
+	dir := t.TempDir()
+	plugin := filepath.Join(dir, "hang")
+	if err := os.WriteFile(plugin, []byte("#!/bin/sh\nexec sleep 4\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv := emptyClusterServer(t)
+	cfg := `apiVersion: v1
+kind: Config
+clusters:
+- {name: c, cluster: {server: "` + srv.URL + `", insecure-skip-tls-verify: true}}
+users:
+- {name: tok, user: {token: test}}
+- name: hang
+  user:
+    exec: {apiVersion: client.authentication.k8s.io/v1, command: "` + plugin + `", interactiveMode: Never}
+contexts:
+- {name: a, context: {cluster: c, user: tok}}
+- {name: b, context: {cluster: c, user: hang}}
+`
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(kubeconfig, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	code, _, errOut := run("check", "--cluster", "--kubeconfig", kubeconfig, "--all-contexts", "--timeout", "1s", "--format", "json")
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("run took %s", took)
+	}
+	if code != cli.ExitError || !strings.Contains(errOut, "context b: API server unreachable: timed out") {
+		t.Errorf("code %d, stderr %q", code, errOut)
 	}
 }

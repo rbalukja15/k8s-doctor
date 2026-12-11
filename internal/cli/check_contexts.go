@@ -91,7 +91,8 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 	var rulesMu sync.Mutex
 	// At most maxParallelContexts at a time, to bound memory and API load.
 	// Contexts that need an interactive login (device code, browser) may
-	// still prompt at the same time; log in to those first.
+	// still prompt at the same time; log in to those first. A plugin that
+	// never returns is cut off at --timeout (see collectContext).
 	slots := make(chan struct{}, maxParallelContexts)
 	var wg sync.WaitGroup
 	for i, name := range names {
