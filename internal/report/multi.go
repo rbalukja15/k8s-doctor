@@ -308,7 +308,13 @@ func (r *MultiReport) totalsLine(t *textWriter) string {
 	if n := s.ByStatus[TargetSkipped]; n > 0 {
 		line += fmt.Sprintf(" · %d skipped", n)
 	}
-	if n := s.ByStatus[TargetAuthFailed] + s.ByStatus[TargetUnreachable] + s.ByStatus[TargetCollectFailed]; n > 0 {
+	n := 0
+	for status, count := range s.ByStatus {
+		if CollectFailed(status) {
+			n += count
+		}
+	}
+	if n > 0 {
 		line += " · " + t.style(red, fmt.Sprintf("%d not collected", n))
 	}
 	line += fmt.Sprintf(" · %d %s", s.Total, plural(s.Total, "finding", "findings"))

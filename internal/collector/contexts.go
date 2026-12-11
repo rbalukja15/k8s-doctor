@@ -58,8 +58,13 @@ func ClassifyError(err error) string {
 	if !errors.As(err, &status) && slices.ContainsFunc(authMarkers, func(m string) bool { return strings.Contains(text, m) }) {
 		return FailureAuth
 	}
+	// Only a timeout, a refused connection or a failed lookup is the
+	// network; a TLS or certificate error is a configuration problem.
 	var netErr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) {
+	var opErr *net.OpError
+	var dnsErr *net.DNSError
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) ||
+		errors.As(err, &opErr) || errors.As(err, &dnsErr) {
 		return FailureUnreachable
 	}
 	return FailureOther
