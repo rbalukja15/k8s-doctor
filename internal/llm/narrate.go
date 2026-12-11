@@ -28,7 +28,10 @@ type Narrative struct {
 	Narrative string `json:"narrative"`
 }
 
-var findingIDPattern = regexp.MustCompile(`\bKD-[0-9a-f]{16}\b`)
+// findingIDPattern matches anything that looks like a finding ID, in any
+// case and of any length, so a mistyped or invented ID is caught too: each
+// match must be exactly one of the group's IDs.
+var findingIDPattern = regexp.MustCompile(`(?i)\bKD-[0-9a-z]+\b`)
 
 // BuildGroupPrompt redacts the group's findings and adds the context of the
 // workload they are about.

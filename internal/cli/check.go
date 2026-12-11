@@ -169,11 +169,16 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		}
 		var failed int
 		var firstFailure error
-		ctx, cancel := context.WithTimeout(context.Background(), llmExplanationDeadline)
-		explanations, failed, firstFailure = explainFindings(ctx, provider, res.Findings, reg, *snap)
+		// Narratives go first, with their own time limit: there are few
+		// of them and they are the most useful text, so a slow model
+		// spending the explanation budget must not starve them.
+		narrCtx, narrCancel := context.WithTimeout(context.Background(), llmExplanationDeadline)
 		var narrFailed int
 		var narrFailure error
-		narratives, narrFailed, narrFailure = narrateGroups(ctx, provider, groups, res.Findings, reg, *snap)
+		narratives, narrFailed, narrFailure = narrateGroups(narrCtx, provider, groups, res.Findings, reg, *snap)
+		narrCancel()
+		ctx, cancel := context.WithTimeout(context.Background(), llmExplanationDeadline)
+		explanations, failed, firstFailure = explainFindings(ctx, provider, res.Findings, reg, *snap)
 		cancel()
 		llmUsed = len(explanations) > 0 || len(narratives) > 0
 		if narrFailed > 0 {

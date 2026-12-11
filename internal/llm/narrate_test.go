@@ -32,6 +32,9 @@ func TestNarrateGroup(t *testing.T) {
 	bad := map[string]string{
 		"wrong group":      `{"group_id":"G-000000000000","narrative":"web uses latest."}`,
 		"foreign finding":  `{"group_id":"` + g.ID + `","narrative":"See KD-ffffffffffffffff as well."}`,
+		"upper-case id":    `{"group_id":"` + g.ID + `","narrative":"See KD-00000000000000A1 as well."}`,
+		"mistyped id":      `{"group_id":"` + g.ID + `","narrative":"See KD-00000000000000a as well."}`,
+		"lower-case kd":    `{"group_id":"` + g.ID + `","narrative":"See kd-zz as well."}`,
 		"unshown workload": `{"group_id":"` + g.ID + `","narrative":"web and api both use latest."}`,
 		"prose":            "web uses latest.",
 		"no narrative":     `{"group_id":"` + g.ID + `","narrative":""}`,

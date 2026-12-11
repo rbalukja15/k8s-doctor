@@ -146,3 +146,24 @@ func TestGroupsOverFixtures(t *testing.T) {
 		t.Fatal("no groups formed over the fixtures")
 	}
 }
+
+// TestRelationsNameRealRules keeps the relation table in step with the rule
+// set: a renamed rule would otherwise make a relation silently never match.
+func TestRelationsNameRealRules(t *testing.T) {
+	reg := checks.Registry()
+	seen := map[string]bool{}
+	for _, r := range correlate.Relations {
+		if seen[r.ID] {
+			t.Errorf("relation %s is declared twice", r.ID)
+		}
+		seen[r.ID] = true
+		if len(r.Rules) < 2 {
+			t.Errorf("relation %s links fewer than two rules", r.ID)
+		}
+		for _, id := range r.Rules {
+			if _, ok := reg.Get(id); !ok {
+				t.Errorf("relation %s names unknown rule %q", r.ID, id)
+			}
+		}
+	}
+}
