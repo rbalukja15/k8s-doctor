@@ -20,7 +20,7 @@ func (o *checkOptions) contextConflicts() error {
 	in := o.input
 	switch {
 	case in.snapshotPath != "" || in.manifests != "":
-		return fmt.Errorf("%w: exactly one of --snapshot, --cluster or --manifests is required", errUsage)
+		return fmt.Errorf("%w: several contexts (--context a,b or --all-contexts) need --cluster, not --snapshot or --manifests", errUsage)
 	case in.allContexts && len(in.kubeContexts) > 0:
 		return fmt.Errorf("%w: --context and --all-contexts cannot be combined", errUsage)
 	case in.loadRestrictor != collector.LoadRootOnly:

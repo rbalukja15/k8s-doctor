@@ -165,10 +165,21 @@ func TestForbiddenIsNotAuth(t *testing.T) {
 	}
 }
 
-func TestDescribeAuthKeepsPluginCause(t *testing.T) {
-	err := errors.New(`Get "https://x": getting credentials: exec: executable kubelogin not found`)
-	class, msg := collector.DescribeError("dev", err)
-	if class != collector.FailureAuth || !strings.HasSuffix(msg, "and retry (Get \"https://x\": getting credentials: exec: executable kubelogin not found)") {
-		t.Errorf("got %s: %s", class, msg)
+func TestDescribeAuthPluginCause(t *testing.T) {
+	const prefix = "context dev: credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
+	for text, want := range map[string]string{
+		`Get "https://x": getting credentials: exec: executable kubelogin not found` + "\n\nIt looks like you are trying to use a client-go credential plugin": prefix + " (exec: executable kubelogin not found)",
+		`getting credentials: exec: executable kubelogin failed with exit code 1`:                                                                              prefix + " (exec: executable kubelogin failed with exit code 1)",
+		// Plugin output can hold a token: never quoted.
+		`getting credentials: decoding stdout: {"status":{"token":"s3cr3t-tok"}} oidc-login`: prefix,
+		`getting credentials: exec: fork/exec: token=s3cr3t-tok exec plugin`:                 prefix,
+	} {
+		class, msg := collector.DescribeError("dev", errors.New(text))
+		if class != collector.FailureAuth || msg != want {
+			t.Errorf("%q: got %s: %s", text, class, msg)
+		}
+		if strings.Contains(msg, "s3cr3t") {
+			t.Errorf("token leaked: %s", msg)
+		}
 	}
 }

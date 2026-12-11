@@ -17,20 +17,12 @@ import (
 // empty cluster and whose "staging" context's token is rejected.
 func contextsKubeconfig(t *testing.T) string {
 	t.Helper()
-	ok := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadataList") {
-			_, _ = w.Write([]byte(`{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{},"items":[]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"kind":"List","apiVersion":"v1","metadata":{},"items":[]}`))
-	}))
+	ok := emptyClusterServer(t)
 	expired := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}`))
 	}))
-	t.Cleanup(ok.Close)
 	t.Cleanup(expired.Close)
 	cfg := `apiVersion: v1
 kind: Config
@@ -49,6 +41,58 @@ contexts:
 		t.Fatal(err)
 	}
 	return path
+}
+
+// emptyClusterServer serves an API server with no objects.
+func emptyClusterServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadataList") {
+			_, _ = w.Write([]byte(`{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{},"items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"kind":"List","apiVersion":"v1","metadata":{},"items":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestCheckContextsParallel runs more healthy contexts than are collected
+// at once; run it with -race to check the shared engine and results.
+func TestCheckContextsParallel(t *testing.T) {
+	names := []string{"c6", "c2", "c5", "c1", "c4", "c3"}
+	var b strings.Builder
+	b.WriteString("apiVersion: v1\nkind: Config\nusers:\n- {name: u, user: {token: test}}\nclusters:\n")
+	for _, n := range names {
+		b.WriteString("- {name: " + n + `, cluster: {server: "` + emptyClusterServer(t).URL + `", insecure-skip-tls-verify: true}}` + "\n")
+	}
+	b.WriteString("contexts:\n")
+	for _, n := range names {
+		b.WriteString("- {name: " + n + ", context: {cluster: " + n + ", user: u}}\n")
+	}
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := os.WriteFile(kubeconfig, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run("check", "--cluster", "--kubeconfig", kubeconfig, "--all-contexts", "--format", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("code %d, stderr %s", code, errOut)
+	}
+	var rep report.MultiReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tr := range rep.Targets {
+		if tr.Status != report.TargetOK {
+			t.Errorf("%s: %+v", tr.Path, tr)
+		}
+		got = append(got, tr.Path)
+	}
+	if strings.Join(got, ",") != "c1,c2,c3,c4,c5,c6" {
+		t.Errorf("targets %v", got)
+	}
 }
 
 func TestCheckContexts(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/tools/clientcmd"
@@ -70,12 +70,12 @@ func DescribeError(contextName string, err error) (string, string) {
 	switch class {
 	case FailureAuth:
 		msg := "context " + contextName + ": credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
-		if !apierrors.IsUnauthorized(err) {
-			// A plugin error says more than a 401 does (a missing
-			// executable is not fixed by logging in again).
-			// Cut short: plugin stderr can carry parts of a token response,
-			// and the message lands in CI logs and report artifacts.
-			msg += " (" + truncate(oneLine(err.Error()), maxCauseLen) + ")"
+		// A plugin error says more than a 401 does (a missing executable
+		// is not fixed by logging in again). Only known client-go phrases
+		// are quoted: other plugin errors can carry parts of its output,
+		// such as a token, and the message lands in CI logs and reports.
+		if cause := safePluginCause.FindString(err.Error()); cause != "" && !apierrors.IsUnauthorized(err) {
+			msg += " (" + cause + ")"
 		}
 		return class, msg
 	case FailureUnreachable:
@@ -94,18 +94,9 @@ func DescribeError(contextName string, err error) (string, string) {
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// maxCauseLen bounds the plugin error quoted in an auth message.
-const maxCauseLen = 160
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + "…"
-}
+// safePluginCause matches the client-go exec plugin errors that hold
+// nothing from the plugin's output: the command name and exit code only.
+var safePluginCause = regexp.MustCompile(`exec: executable \S+ (?:not found|failed with exit code -?\d+)|exec plugin (?:didn't return a (?:status field|token or cert/key pair)|returned only certificate or key, not both)`)
 
 // KubeContexts lists the context names of the kubeconfig (explicit path,
 // or the default loading rules), sorted.
