@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/rbalukja15/k8s-doctor/internal/collector"
 )
 
 // DefaultFileName is the config file looked up in the working directory.
@@ -109,15 +111,13 @@ func Parse(data []byte) (*Config, error) {
 		if _, err := path.Match(e.Path, ""); err != nil {
 			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: bad path pattern %q: %w", i, e.Path, err)
 		}
-		// The same spellings as --load-restrictor, stored in the short form.
-		switch e.Value {
-		case "none", "LoadRestrictionsNone":
-			c.Kustomize.LoadRestrictor[i].Value = "none"
-		case "rootOnly", "LoadRestrictionsRootOnly":
-			c.Kustomize.LoadRestrictor[i].Value = "rootOnly"
-		default:
+		// The same spellings as --load-restrictor, stored in the short
+		// form. Unlike the flag, the value is required.
+		v, err := collector.ParseLoadRestrictor(e.Value)
+		if e.Value == "" || err != nil {
 			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: value must be none or rootOnly, got %q", i, e.Value)
 		}
+		c.Kustomize.LoadRestrictor[i].Value = v
 	}
 	return &c, nil
 }

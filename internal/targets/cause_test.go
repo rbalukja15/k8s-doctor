@@ -105,3 +105,17 @@ func TestCauseBuildsSharedChildOnce(t *testing.T) {
 		t.Errorf("%d builds, want 2", n)
 	}
 }
+
+// TestCauseUnreadableChild: a child whose kustomization does not parse
+// fails its own build, so it is named with its own error; its children
+// are not searched.
+func TestCauseUnreadableChild(t *testing.T) {
+	root, parent := allTenants(t)
+	write(t, root, map[string]string{
+		"deployables/webshop/overlays/prod/tenant/globex/kustomization.yaml": "resources: [\n",
+	})
+	cause, err := targets.Cause(root, parent, collector.ManifestOptions{}, nil)
+	if cause != "deployables/webshop/overlays/prod/tenant/globex" || err == nil {
+		t.Errorf("cause %q, err %v", cause, err)
+	}
+}
