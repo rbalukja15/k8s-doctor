@@ -162,7 +162,7 @@ func checkTarget(root string, t targets.Target, reg *rules.Registry, engine *rul
 }
 
 func skippedResult(s targets.Skipped) report.TargetResult {
-	tr := report.TargetResult{Path: s.Path, Source: targets.SourceArgoCD, Status: report.TargetSkipped, Error: s.Reason}
+	tr := report.TargetResult{Path: s.Path, Source: s.Source, Status: report.TargetSkipped, Error: s.Reason}
 	if tr.Path == "" {
 		tr.Path = s.File
 	}

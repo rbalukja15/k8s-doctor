@@ -327,9 +327,21 @@ func draftPatches(o *checkOptions, snap *snapshot.Snapshot, engine *rules.Engine
 	for id, p := range drafted {
 		out[id] = report.Patch{Action: p.Action, Resource: p.Resource, Diff: p.Diff, Note: p.Note}
 	}
-	if len(suppressed) > 0 {
+	var gated, setup []patch.Suppressed
+	for _, s := range suppressed {
+		if s.Setup {
+			setup = append(setup, s)
+		} else {
+			gated = append(gated, s)
+		}
+	}
+	if len(setup) > 0 {
+		fmt.Fprintf(env.Stderr, "warning: %d %s not shown because %s has no schema for the kind (first: %s); check --schemas\n",
+			len(setup), plural(len(setup), "patch is", "patches are"), o.schemas, setup[0].Reason)
+	}
+	if len(gated) > 0 {
 		fmt.Fprintf(env.Stderr, "note: %d drafted %s failed a gate and %s not shown (first: %s)\n",
-			len(suppressed), plural(len(suppressed), "patch", "patches"), plural(len(suppressed), "is", "are"), suppressed[0].Reason)
+			len(gated), plural(len(gated), "patch", "patches"), plural(len(gated), "is", "are"), gated[0].Reason)
 	}
 	return out, nil
 }

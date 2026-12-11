@@ -51,7 +51,7 @@ func readKustTree(dir string) (*kustTree, error) {
 	onPath := map[string]bool{}
 	var walk func(dir string, outer affix) error
 	walk = func(dir string, outer affix) error {
-		kfile := findKustomization(dir)
+		kfile := KustomizationFile(dir)
 		if kfile == "" {
 			return nil
 		}
