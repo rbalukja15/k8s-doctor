@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
@@ -147,13 +148,22 @@ func readOverlay(dir, kfile string) (*snapshot.Overlay, error) {
 	}, nil
 }
 
+// buildMu serializes kustomize builds. kustomize keeps its OpenAPI schema
+// in package globals that it fills lazily, with no locking, so two builds
+// at once race (go test -race shows it on check --root).
+var buildMu sync.Mutex
+
 func buildKustomization(dir string) ([][]byte, error) {
 	k := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
-	resMap, err := k.Run(filesys.MakeFsOnDisk(), dir)
-	if err != nil {
-		return nil, fmt.Errorf("kustomize build %s: %w", dir, err)
-	}
-	out, err := resMap.AsYaml()
+	out, err := func() ([]byte, error) {
+		buildMu.Lock()
+		defer buildMu.Unlock()
+		resMap, err := k.Run(filesys.MakeFsOnDisk(), dir)
+		if err != nil {
+			return nil, fmt.Errorf("kustomize build %s: %w", dir, err)
+		}
+		return resMap.AsYaml()
+	}()
 	if err != nil {
 		return nil, err
 	}

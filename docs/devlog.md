@@ -2,6 +2,14 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Checking a whole repository
+
+- `check --root` builds each target on its own, and a broken overlay becomes a `build-failed` result instead of ending the run. On the GitOps fixture the initech tenant fails (it needs `LoadRestrictionsNone`) and the other three are still checked.
+- Kustomize fills its OpenAPI schema in package globals on first use, without a lock, and the race detector caught two parallel builds racing on it. Builds now take a lock, and since the build is the slow part, targets are simply checked one after another.
+- The v2 report wraps v1's findings, groups and rules unchanged. The v2 schema copies v1's `$defs` rather than referencing the other file, so each schema stands alone for consumers; a test fails if the copies drift apart.
+- Finding IDs in a multi-target run hash the target path too. Two tenants often differ only by namespace, but not always, and a CI job that tracks findings by ID must not merge two tenants' problems.
+- Kustomize puts the root cause at the end of a long, multi-line error, so the per-target text line keeps the start and the end and elides the middle; the JSON keeps the whole error.
+
 ## 2026-12-11: GitOps target discovery
 
 - Argo CD Applications are the list of what gets deployed, so they win whenever the repo has one. Leaf overlays (kustomizations nobody references) are the fallback, and on the GitOps fixture both give the same four overlays.

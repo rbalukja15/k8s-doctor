@@ -156,15 +156,31 @@ func Filter(ts []Target, glob string) ([]Target, error) {
 	if _, err := path.Match(glob, ""); err != nil {
 		return nil, fmt.Errorf("bad --targets pattern %q: %w", glob, err)
 	}
-	// "./apps/*" and "apps/*/" mean what "apps/*" means.
-	glob = path.Clean(filepath.ToSlash(glob))
 	out := []Target{}
 	for _, t := range ts {
-		if ok, _ := path.Match(glob, t.Path); ok {
+		if Match(glob, t.Path) {
 			out = append(out, t)
 		}
 	}
 	return out, nil
+}
+
+// Match reports whether a target path matches a --targets pattern. An
+// empty pattern matches everything. Both are cleaned first, so "./apps/*"
+// and "apps/*/" mean "apps/*", and "./apps/x" and "/apps/x" match like
+// "apps/x".
+func Match(glob, p string) bool {
+	if glob == "" {
+		return true
+	}
+	ok, _ := path.Match(path.Clean(filepath.ToSlash(glob)), CleanPath(p))
+	return ok
+}
+
+// CleanPath normalizes a path from an Application to the form targets
+// use: forward slashes, no leading "/" or "./".
+func CleanPath(p string) string {
+	return path.Clean(strings.TrimPrefix(filepath.ToSlash(p), "/"))
 }
 
 func isManifest(p string) bool {
@@ -281,7 +297,7 @@ func readApplications(root, file string) ([]app, []Skipped) {
 func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []Skipped) {
 	byPath := map[string]*Target{}
 	for _, a := range apps {
-		clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(a.path), "/"))
+		clean := CleanPath(a.path)
 		dir := filepath.Join(root, filepath.FromSlash(clean))
 		reason := ""
 		switch {

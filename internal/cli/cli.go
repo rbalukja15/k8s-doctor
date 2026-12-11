@@ -26,7 +26,7 @@ Commands:
   targets   List the kustomize targets found in a GitOps repository
   snapshot  Collect a cluster or manifests folder and print the snapshot JSON
   rules     List the built-in rules
-  schema    Print the JSON Schema of the --format json report
+  schema    Print the JSON Schema of the --format json report (v2: of check --root)
   version   Print the version
   help      Show this help
 
@@ -88,7 +88,15 @@ func RunEnv(args []string, env Env) int {
 	case "rules":
 		return listRules(env.Stdout)
 	case "schema":
-		if _, err := env.Stdout.Write(report.Schema); err != nil {
+		schema := report.Schema
+		switch {
+		case len(args) == 2 && args[1] == "v2":
+			schema = report.SchemaV2
+		case len(args) > 2 || len(args) == 2 && args[1] != "v1":
+			fmt.Fprintln(env.Stderr, "usage: k8s-doctor schema [v1|v2]")
+			return ExitUsage
+		}
+		if _, err := env.Stdout.Write(schema); err != nil {
 			return ExitError
 		}
 		return ExitOK

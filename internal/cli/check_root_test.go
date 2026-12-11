@@ -1,0 +1,289 @@
+package cli_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/rbalukja15/k8s-doctor/internal/cli"
+	"github.com/rbalukja15/k8s-doctor/internal/report"
+)
+
+func validateV2(t *testing.T, raw []byte) {
+	t.Helper()
+	schemaDoc, err := jsonschema.UnmarshalJSON(bytes.NewReader(report.SchemaV2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	c.AssertFormat()
+	if err := c.AddResource("report.v2.json", schemaDoc); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := c.Compile("report.v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(doc); err != nil {
+		t.Errorf("report does not match the v2 schema: %v", err)
+	}
+}
+
+// TestCheckRootGitOps is the #41 acceptance check: a run over the GitOps
+// fixture gives a v2 report with one entry per target that validates
+// against the schema. The initech tenant needs LoadRestrictionsNone, so it
+// fails to build while every other target is still checked.
+func TestCheckRootGitOps(t *testing.T) {
+	reportFile := filepath.Join(t.TempDir(), "report.json")
+	code, out, errOut := run("check", "--root", gitopsRoot, "--format", "json", "--report", reportFile)
+	if code != cli.ExitOK {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	validateV2(t, []byte(out))
+	file, err := os.ReadFile(reportFile)
+	if err != nil || !bytes.Equal(file, []byte(out)) {
+		t.Errorf("--report file differs from stdout (%v)", err)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.SchemaVersion != "v2" || len(r.Targets) != 4 {
+		t.Fatalf("version %s, %d targets", r.SchemaVersion, len(r.Targets))
+	}
+	for _, tr := range r.Targets {
+		want := report.TargetOK
+		if strings.HasSuffix(tr.Path, "/initech") {
+			want = report.TargetBuildFailed
+			if !strings.Contains(tr.Error, "is not in or below") {
+				t.Errorf("initech error %q", tr.Error)
+			}
+		}
+		if tr.Status != want || tr.Source != "argocd" || len(tr.Applications) != 1 {
+			t.Errorf("target %s: %+v", tr.Path, tr)
+		}
+	}
+
+	code, _, errOut = run("check", "--root", gitopsRoot, "--fail-on-build-error")
+	if code != cli.ExitError || !strings.Contains(errOut, "1 target failed to build") {
+		t.Errorf("--fail-on-build-error: code %d, stderr %q", code, errOut)
+	}
+	code, out, _ = run("check", "--root", gitopsRoot, "--targets", "deployables/*/overlays/staging", "--format", "json", "--fail-on-build-error")
+	if code != cli.ExitOK || strings.Count(out, `"path"`) != 1 || !strings.Contains(out, `"filter": "deployables/*/overlays/staging"`) {
+		t.Errorf("--targets: code %d\n%s", code, out)
+	}
+}
+
+// writeRepo writes a small GitOps repo: a base with a mutable image and two
+// tenant overlays, so both tenants have the same findings.
+func writeRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"web/base/kustomization.yaml": "resources: [deployment.yaml]\n",
+		"web/base/deployment.yaml": `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/web:latest
+`,
+		"web/tenant/acme/kustomization.yaml":   "namespace: web-acme\nresources: [../../base]\n",
+		"web/tenant/globex/kustomization.yaml": "namespace: web-acme\nresources: [../../base]\n",
+		"web/tenant/broken/kustomization.yaml": "resources: [../../base, missing.yaml]\n",
+	}
+	for name, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// TestCheckRootFindings checks findings are reported per target, and that
+// the same finding in two tenants (here even in the same namespace) gets
+// two IDs.
+func TestCheckRootFindings(t *testing.T) {
+	root := writeRepo(t)
+	code, out, errOut := run("check", "--root", root, "--format", "json", "--fail-on", "low")
+	validateV2(t, []byte(out))
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	// The broken tenant does not change the code without
+	// --fail-on-build-error; with it, the build failure wins over findings.
+	worst, ok := r.WorstSeverity()
+	if !ok || code != cli.ExitCodeFor(worst) {
+		t.Fatalf("code %d, worst %v, stderr %q", code, worst, errOut)
+	}
+	if code, _, _ := run("check", "--root", root, "--fail-on", "low", "--fail-on-build-error"); code != cli.ExitError {
+		t.Errorf("--fail-on-build-error with findings: code %d", code)
+	}
+	byPath := map[string]report.TargetResult{}
+	for _, tr := range r.Targets {
+		byPath[tr.Path] = tr
+		if tr.Source != "leaf" {
+			t.Errorf("%s: source %s", tr.Path, tr.Source)
+		}
+	}
+	acme, globex, broken := byPath["web/tenant/acme"], byPath["web/tenant/globex"], byPath["web/tenant/broken"]
+	if len(r.Targets) != 3 || broken.Status != report.TargetBuildFailed || len(acme.Findings) == 0 || len(acme.Findings) != len(globex.Findings) {
+		t.Fatalf("targets %+v", r.Targets)
+	}
+	ids := map[string]bool{}
+	for _, f := range append(acme.Findings, globex.Findings...) {
+		if ids[f.ID] {
+			t.Errorf("finding ID %s appears in both tenants", f.ID)
+		}
+		ids[f.ID] = true
+	}
+	if r.Summary.Total != 2*len(acme.Findings) {
+		t.Errorf("total %d", r.Summary.Total)
+	}
+
+	code, out, _ = run("check", "--root", root, "--color", "never")
+	for _, s := range []string{"== web/tenant/acme\n", "== web/tenant/globex\n", "build-failed  web/tenant/broken", "3 targets · 1 build failed · "} {
+		if !strings.Contains(out, s) {
+			t.Errorf("text (code %d) is missing %q:\n%s", code, s, out)
+		}
+	}
+}
+
+func TestCheckRootFlagErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		msg  string
+	}{
+		{[]string{"check", "--root", gitopsRoot, "--manifests", gitopsRoot}, "cannot be combined"},
+		{[]string{"check", "--root", gitopsRoot, "--format", "html"}, "html is single-input"},
+		{[]string{"check", "--root", gitopsRoot, "--patches"}, "--patches is not supported with --root"},
+		{[]string{"check", "--root", gitopsRoot, "--targets", "[a-"}, "bad --targets pattern"},
+		{[]string{"check", "--manifests", gitopsRoot, "--targets", "x"}, "need --root"},
+		{[]string{"check", "--snapshot", clean, "--fail-on-build-error"}, "need --root"},
+	} {
+		code, _, errOut := run(tc.args...)
+		if code != cli.ExitUsage || !strings.Contains(errOut, tc.msg) {
+			t.Errorf("%v: code %d, stderr %q", tc.args, code, errOut)
+		}
+	}
+	if code, _, _ := run("check", "--root", "/does/not/exist"); code != cli.ExitError {
+		t.Errorf("missing root: code %d", code)
+	}
+}
+
+func TestSchemaCommandVersions(t *testing.T) {
+	if code, out, _ := run("schema", "v2"); code != cli.ExitOK || !strings.Contains(out, `"const": "v2"`) {
+		t.Errorf("schema v2: code %d", code)
+	}
+	if code, out, _ := run("schema", "v1"); code != cli.ExitOK || !strings.Contains(out, `"const": "v1"`) {
+		t.Errorf("schema v1: code %d", code)
+	}
+	if code, _, _ := run("schema", "v3"); code != cli.ExitUsage {
+		t.Errorf("schema v3: code %d", code)
+	}
+}
+
+// TestCheckRootManyTargets runs nine targets and checks results keep
+// discovery order, with distinct IDs per target.
+func TestCheckRootManyTargets(t *testing.T) {
+	root := writeRepo(t)
+	var tenants []string
+	for i := range 9 {
+		name := fmt.Sprintf("t%d", i)
+		tenants = append(tenants, "web/tenant/"+name)
+		dir := filepath.Join(root, "web", "tenant", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte("namespace: web-"+name+"\nresources: [../../base]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, errOut := run("check", "--root", root, "--targets", "web/tenant/t*", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	ids := map[string]bool{}
+	for _, tr := range r.Targets {
+		got = append(got, tr.Path)
+		if tr.Status != report.TargetOK || len(tr.Findings) == 0 {
+			t.Errorf("%s: %s, %d findings", tr.Path, tr.Status, len(tr.Findings))
+		}
+		for _, f := range tr.Findings {
+			if ids[f.ID] {
+				t.Errorf("duplicate finding ID %s", f.ID)
+			}
+			ids[f.ID] = true
+		}
+	}
+	if strings.Join(got, ",") != strings.Join(tenants, ",") {
+		t.Errorf("order %v, want %v", got, tenants)
+	}
+}
+
+// TestCheckRootSkippedFilter: --targets filters skipped sources like
+// targets, on the cleaned path, and a failed build warns on stderr.
+func TestCheckRootSkippedFilter(t *testing.T) {
+	root := writeRepo(t)
+	app := "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: %s}\nspec:\n  source: {repoURL: https://git.example.com/gitops.git, path: %s}\n"
+	if err := os.WriteFile(filepath.Join(root, "apps.yaml"), []byte(fmt.Sprintf(app, "acme", "web/tenant/acme")+"---\n"+fmt.Sprintf(app, "gone", "./web/tenant/gone")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := run("check", "--root", root, "--targets", "web/tenant/*", "--format", "json")
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 2 || r.Targets[1].Path != "web/tenant/gone" || r.Targets[1].Status != report.TargetSkipped {
+		t.Errorf("targets %+v", r.Targets)
+	}
+	_, out, _ = run("check", "--root", root, "--targets", "web/tenant/acme", "--format", "json")
+	if strings.Contains(out, "gone") {
+		t.Errorf("a skipped source outside the filter is shown:\n%s", out)
+	}
+	// Matching only a skipped source is not a typo.
+	_, out, errOut := run("check", "--root", root, "--targets", "./web/tenant/gone")
+	if !strings.Contains(out, "gone") || strings.Contains(errOut, "matches none") {
+		t.Errorf("skipped-only match: stderr %q\n%s", errOut, out)
+	}
+
+	_, _, errOut = run("check", "--root", writeRepo(t))
+	if !strings.Contains(errOut, "warning: 1 target failed to build and was not checked") {
+		t.Errorf("stderr %q", errOut)
+	}
+}
+
+// TestTargetsMatchingNothingWarns: a --targets typo checks nothing, so it
+// must not pass silently.
+func TestTargetsMatchingNothingWarns(t *testing.T) {
+	code, out, errOut := run("check", "--root", gitopsRoot, "--targets", "deployables/*/staging", "--color", "never")
+	if code != cli.ExitOK || !strings.Contains(out, "No targets found.") || !strings.Contains(errOut, `warning: --targets "deployables/*/staging" matches none of the 4 targets`) {
+		t.Errorf("code %d, stderr %q\n%s", code, errOut, out)
+	}
+}

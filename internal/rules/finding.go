@@ -50,3 +50,21 @@ type Key struct {
 func (f *Finding) Key() Key {
 	return Key{RuleID: f.RuleID, Resource: f.Resource.String(), FieldPath: f.FieldPath}
 }
+
+// TargetFindingID is FindingID for a finding in one target of a
+// multi-target run. The target path is part of the hash, so the same
+// finding in two tenants has two IDs; an empty target gives FindingID.
+func TargetFindingID(target, ruleID string, ref snapshot.ResourceRef, fieldPath string) string {
+	if target == "" {
+		return FindingID(ruleID, ref, fieldPath)
+	}
+	return FindingID(target+"\x00"+ruleID, ref, fieldPath)
+}
+
+// ScopeIDs replaces each finding's ID with its TargetFindingID.
+func ScopeIDs(findings []Finding, target string) {
+	for i := range findings {
+		f := &findings[i]
+		f.ID = TargetFindingID(target, f.RuleID, f.Resource, f.FieldPath)
+	}
+}
