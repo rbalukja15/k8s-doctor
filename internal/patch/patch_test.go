@@ -19,17 +19,22 @@ const schemaDir = "../../.cache/schemas/v1.31.0-standalone-strict"
 // there a missing directory fails the test; locally it skips with a hint.
 func drafter(t *testing.T) (*Drafter, []rules.Finding) {
 	t.Helper()
+	return drafterFor(t, "testdata/app", schemaDir)
+}
+
+func drafterFor(t *testing.T, dir, schemas string) (*Drafter, []rules.Finding) {
+	t.Helper()
 	if _, err := os.Stat(schemaDir); err != nil {
 		if os.Getenv("CI") != "" {
 			t.Fatalf("schemas missing in CI: %v", err)
 		}
 		t.Skip("Kubernetes schemas not fetched; run make schemas")
 	}
-	snap, err := collector.Manifests("testdata/app")
+	snap, err := collector.Manifests(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := collector.Documents("testdata/app")
+	docs, err := collector.Documents(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +42,7 @@ func drafter(t *testing.T) (*Drafter, []rules.Finding) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := New(docs, snap, engine, schemaDir)
+	d, err := New(docs, snap, engine, schemas)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,5 +200,111 @@ func TestPaths(t *testing.T) {
 	del(obj, "spec.containers[name=app].securityContext.privileged")
 	if _, ok := get(obj, "spec.containers[name=app].securityContext.privileged"); ok {
 		t.Error("del left the value")
+	}
+}
+
+// TestTemplatesRefuse covers every case where a template must not guess.
+func TestTemplatesRefuse(t *testing.T) {
+	container := func(fields map[string]any) map[string]any {
+		c := map[string]any{"name": "app"}
+		for k, v := range fields {
+			c[k] = v
+		}
+		return map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"containers": []any{c}}}}}
+	}
+	const at = "spec.template.spec.containers[name=app]."
+	ports := func(ps ...map[string]any) map[string]any {
+		list := make([]any, len(ps))
+		for i, p := range ps {
+			list[i] = p
+		}
+		return container(map[string]any{"ports": list})
+	}
+	tcp := func(n int) map[string]any { return map[string]any{"containerPort": n} }
+	udp := func(n int) map[string]any { return map[string]any{"containerPort": n, "protocol": "UDP"} }
+	for name, tc := range map[string]struct {
+		tmpl template
+		obj  map[string]any
+		f    rules.Finding
+	}{
+		"run as root explicitly":      {runAsNonRoot, container(nil), rules.Finding{FieldPath: at + "securityContext.runAsNonRoot", Evidence: map[string]string{"runAsUser": "0"}}},
+		"memory limit, no request":    {memoryLimitFromRequest, container(nil), rules.Finding{FieldPath: at + "resources.limits.memory"}},
+		"probe, no ports":             {tcpProbe, container(nil), rules.Finding{FieldPath: at + "readinessProbe"}},
+		"probe, two TCP ports":        {tcpProbe, ports(tcp(8080), tcp(9090)), rules.Finding{FieldPath: at + "livenessProbe"}},
+		"probe, only UDP":             {tcpProbe, ports(udp(53)), rules.Finding{FieldPath: at + "livenessProbe"}},
+		"spread, no selector":         {spreadByHostname, container(nil), rules.Finding{FieldPath: "spec.template.spec.topologySpreadConstraints"}},
+		"PDB, no selector":            {newPDB, container(nil), rules.Finding{}},
+		"API version, no replacement": {replaceAPIVersion, map[string]any{"apiVersion": "extensions/v1beta1"}, rules.Finding{}},
+	} {
+		if _, ok := tc.tmpl(tc.obj, tc.f); ok {
+			t.Errorf("%s: the template drafted a patch", name)
+		}
+	}
+
+	obj := ports(udp(53), tcp(8080))
+	if _, ok := tcpProbe(obj, rules.Finding{FieldPath: at + "readinessProbe"}); !ok {
+		t.Fatal("one TCP port next to a UDP port: no probe")
+	}
+	if v, _ := get(obj, at+"readinessProbe.tcpSocket.port"); v != 8080 {
+		t.Errorf("probe port %v, want the TCP port", v)
+	}
+}
+
+// TestCreatedNamesDoNotClash: a Deployment and a StatefulSet named web each
+// get a PDB, under different names.
+func TestCreatedNamesDoNotClash(t *testing.T) {
+	d, fs := drafterFor(t, "testdata/samename", schemaDir)
+	var pdbFindings []rules.Finding
+	for _, f := range fs {
+		if f.RuleID == "pdb-missing" {
+			pdbFindings = append(pdbFindings, f)
+		}
+	}
+	if len(pdbFindings) != 2 {
+		t.Fatalf("want 2 pdb-missing findings, got %d", len(pdbFindings))
+	}
+	patches, suppressed := d.DraftAll(pdbFindings)
+	if len(patches) != 2 || len(suppressed) != 0 {
+		t.Fatalf("patches %+v, suppressed %+v", patches, suppressed)
+	}
+	names := map[string]bool{}
+	for _, p := range patches {
+		names[p.Resource.Name] = true
+	}
+	if !names["web"] || !names["web-statefulset"] {
+		t.Errorf("PDB names %v", names)
+	}
+}
+
+// TestMissingSchemaIsSetup: a schema directory without the kind's schema
+// is reported as a setup problem, not as a bad patch.
+func TestMissingSchemaIsSetup(t *testing.T) {
+	d, fs := drafterFor(t, "testdata/app", t.TempDir())
+	_, suppressed := d.DraftAll(fs)
+	if len(suppressed) == 0 {
+		t.Fatal("nothing suppressed")
+	}
+	for _, s := range suppressed {
+		if !s.Setup || !strings.Contains(s.Reason, "could not find schema") {
+			t.Errorf("%+v", s)
+		}
+	}
+}
+
+func TestUnifiedDiffLongCommonEnds(t *testing.T) {
+	var a, b strings.Builder
+	for i := range 2000 {
+		line := "line " + strings.Repeat("x", i%7) + "\n"
+		a.WriteString(line)
+		if i == 1000 {
+			b.WriteString("changed\n")
+			continue
+		}
+		b.WriteString(line)
+	}
+	got := unifiedDiff("big.yaml", a.String(), b.String())
+	// One removed line, and one added line next to the "+++" header.
+	if !strings.Contains(got, "@@ -998,7 +998,7 @@\n") || strings.Count(got, "\n-line") != 1 || strings.Count(got, "\n+") != 2 {
+		t.Errorf("diff:\n%s", got)
 	}
 }

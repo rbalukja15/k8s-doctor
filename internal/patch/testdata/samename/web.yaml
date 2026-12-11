@@ -1,0 +1,27 @@
+# A Deployment and a StatefulSet with the same name, both without a PDB.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: shop}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/web:1.0.0
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: web, namespace: shop}
+spec:
+  replicas: 3
+  serviceName: web
+  selector: {matchLabels: {app: web-db}}
+  template:
+    metadata: {labels: {app: web-db}}
+    spec:
+      containers:
+        - name: db
+          image: registry.example.com/db:1.0.0

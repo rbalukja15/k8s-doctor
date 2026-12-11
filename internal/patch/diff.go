@@ -6,21 +6,31 @@ import (
 )
 
 // unifiedDiff returns a unified diff from a to b with three lines of
-// context, or "" when they are equal. Manifests are small, so a plain
-// longest-common-subsequence table is enough.
+// context, or "" when they are equal. The common leading and trailing lines
+// are matched first, so the longest-common-subsequence table only covers
+// the changed middle, which for one edit is a few lines.
 func unifiedDiff(name string, a, b string) string {
 	if a == b {
 		return ""
 	}
 	x, y := splitLines(a), splitLines(b)
-	n, m := len(x), len(y)
+	pre := 0
+	for pre < len(x) && pre < len(y) && x[pre] == y[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(x)-pre && suf < len(y)-pre && x[len(x)-1-suf] == y[len(y)-1-suf] {
+		suf++
+	}
+	mx, my := x[pre:len(x)-suf], y[pre:len(y)-suf]
+	n, m := len(mx), len(my)
 	lcs := make([][]int, n+1)
 	for i := range lcs {
 		lcs[i] = make([]int, m+1)
 	}
 	for i := n - 1; i >= 0; i-- {
 		for j := m - 1; j >= 0; j-- {
-			if x[i] == y[j] {
+			if mx[i] == my[j] {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
@@ -35,19 +45,25 @@ func unifiedDiff(name string, a, b string) string {
 		bi   int // line in b for ' ' and '+'
 	}
 	var ops []op
+	for k := range pre {
+		ops = append(ops, op{' ', x[k], k, k})
+	}
 	i, j := 0, 0
 	for i < n || j < m {
 		switch {
-		case i < n && j < m && x[i] == y[j]:
-			ops = append(ops, op{' ', x[i], i, j})
+		case i < n && j < m && mx[i] == my[j]:
+			ops = append(ops, op{' ', mx[i], pre + i, pre + j})
 			i, j = i+1, j+1
 		case i < n && (j == m || lcs[i+1][j] >= lcs[i][j+1]):
-			ops = append(ops, op{'-', x[i], i, j})
+			ops = append(ops, op{'-', mx[i], pre + i, pre + j})
 			i++
 		default:
-			ops = append(ops, op{'+', y[j], i, j})
+			ops = append(ops, op{'+', my[j], pre + i, pre + j})
 			j++
 		}
+	}
+	for k := range suf {
+		ops = append(ops, op{' ', x[pre+n+k], pre + n + k, pre + m + k})
 	}
 
 	const context = 3
