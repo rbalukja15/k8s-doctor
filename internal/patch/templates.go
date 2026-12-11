@@ -74,16 +74,25 @@ func memoryLimitFromRequest(obj map[string]any, f rules.Finding) (edit, bool) {
 		set(obj, f.FieldPath, req) == nil
 }
 
-// tcpProbe checks the container's first declared port.
+// tcpProbe checks the container's port, only when it has exactly one TCP
+// port: with several, the first is as likely a metrics port as the app's,
+// and a liveness probe on the wrong port restarts healthy pods.
 func tcpProbe(obj map[string]any, f rules.Finding) (edit, bool) {
 	ports, _ := get(obj, parent(f.FieldPath)+".ports")
 	list, _ := ports.([]any)
-	if len(list) == 0 {
-		return edit{}, false
+	var port any
+	tcp := 0
+	for _, p := range list {
+		m, _ := p.(map[string]any)
+		if proto, _ := m["protocol"].(string); proto != "" && proto != "TCP" {
+			continue
+		}
+		if v, ok := m["containerPort"]; ok {
+			port = v
+			tcp++
+		}
 	}
-	first, _ := list[0].(map[string]any)
-	port, ok := first["containerPort"]
-	if !ok {
+	if tcp != 1 {
 		return edit{}, false
 	}
 	probe := map[string]any{"tcpSocket": map[string]any{"port": port}, "periodSeconds": 10}
@@ -133,7 +142,8 @@ func newPDB(obj map[string]any, f rules.Finding) (edit, bool) {
 
 func allowOneDisruption(obj map[string]any, _ rules.Finding) (edit, bool) {
 	del(obj, "spec.minAvailable")
-	return edit{}, set(obj, "spec.maxUnavailable", 1) == nil
+	return edit{note: "With a single replica, one disruption stops the app; run two or more replicas to stay up during drains."},
+		set(obj, "spec.maxUnavailable", 1) == nil
 }
 
 func replaceAPIVersion(obj map[string]any, f rules.Finding) (edit, bool) {

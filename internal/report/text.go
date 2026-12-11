@@ -117,6 +117,12 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 		t.printf("\n")
 	}
 
+	for _, f := range r.Findings {
+		if f.Patch != nil {
+			t.printf("%s\n\n", t.style(dim, "Patches are diffs of the rendered objects, not of your files: carry them over by hand (in a kustomize repo, into the base or overlay)."))
+			break
+		}
+	}
 	t.printf("%s\n", r.summaryLine(t))
 
 	var notRun []RuleStatus

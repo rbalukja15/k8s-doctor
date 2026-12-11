@@ -162,7 +162,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 </table>
 {{- end}}
 {{- if .Patch}}
-<details class="patch" open><summary>Suggested patch: {{.Patch.Action}} <code>{{.Patch.Resource.String}}</code></summary>
+<details class="patch" open><summary>Suggested patch: {{.Patch.Action}} <code>{{.Patch.Resource.String}}</code> · diff of the rendered object, apply by hand</summary>
 <pre class="diff mono">{{range .Diff}}<span class="{{.Class}}">{{.Text}}</span>{{end}}</pre>
 {{- if .Patch.Note}}<p class="note">{{.Patch.Note}}</p>{{end}}
 </details>

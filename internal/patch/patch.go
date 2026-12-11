@@ -46,7 +46,13 @@ type Patch struct {
 type Suppressed struct {
 	FindingID string
 	Reason    string
+	// Setup is true when the schema directory has no schema for the kind,
+	// a problem with --schemas rather than with the patch.
+	Setup bool
 }
+
+// errNoSchema means the schema directory has no schema for a kind.
+var errNoSchema = errors.New("no schema for this kind")
 
 // ErrNoSchemas means the schema directory is missing, so gate 1 cannot run
 // and no patch may be surfaced.
@@ -61,6 +67,9 @@ type Drafter struct {
 	engine    *rules.Engine
 	validator validator.Validator
 	baseline  map[string]bool
+	// created are the objects earlier patches create, so two patches never
+	// create the same one.
+	created map[snapshot.ResourceRef]bool
 }
 
 // New prepares a drafter over docs (from collector.Documents) and the
@@ -78,7 +87,7 @@ func New(docs [][]byte, snap *snapshot.Snapshot, engine *rules.Engine, schemaDir
 	if err != nil {
 		return nil, err
 	}
-	d := &Drafter{docs: docs, snap: snap, engine: engine, validator: v, baseline: map[string]bool{}}
+	d := &Drafter{docs: docs, snap: snap, engine: engine, validator: v, baseline: map[string]bool{}, created: map[snapshot.ResourceRef]bool{}}
 	for _, doc := range docs {
 		var obj map[string]any
 		if err := json.Unmarshal(doc, &obj); err != nil {
@@ -105,7 +114,7 @@ func (d *Drafter) DraftAll(findings []rules.Finding) (map[string]Patch, []Suppre
 			out[f.ID] = p
 		case errors.Is(err, errNoDraft):
 		default:
-			suppressed = append(suppressed, Suppressed{FindingID: f.ID, Reason: err.Error()})
+			suppressed = append(suppressed, Suppressed{FindingID: f.ID, Reason: err.Error(), Setup: errors.Is(err, errNoSchema)})
 		}
 	}
 	return out, suppressed
@@ -137,7 +146,15 @@ func (d *Drafter) Draft(f rules.Finding) (Patch, error) {
 	if e.create != nil {
 		p.Action, target, before = ActionCreate, e.create, nil
 		p.Resource = refOf(e.create)
-		if d.find(p.Resource) >= 0 {
+		if d.taken(p.Resource) {
+			// Another workload of the same name (a Deployment and a
+			// StatefulSet web, say) already has, or is getting, this
+			// name: add the kind.
+			meta, _ := e.create["metadata"].(map[string]any)
+			meta["name"] = f.Resource.Name + "-" + strings.ToLower(f.Resource.Kind)
+			p.Resource = refOf(e.create)
+		}
+		if d.taken(p.Resource) {
 			return Patch{}, fmt.Errorf("%s already exists", p.Resource)
 		}
 	}
@@ -167,7 +184,16 @@ func (d *Drafter) Draft(f rules.Finding) (Patch, error) {
 		return Patch{}, err
 	}
 	p.Diff = unifiedDiff(fileName(p.Resource), a, b)
+	if e.create != nil {
+		d.created[p.Resource] = true
+	}
 	return p, nil
+}
+
+// taken reports whether an object ref is in the manifests or created by an
+// earlier patch.
+func (d *Drafter) taken(ref snapshot.ResourceRef) bool {
+	return d.find(ref) >= 0 || d.created[ref]
 }
 
 // validate is gate 1: the object must match its schema, strictly.
@@ -183,6 +209,9 @@ func (d *Drafter) validate(doc []byte) error {
 		}
 		return errors.New(strings.Join(msgs, "; "))
 	case validator.Error:
+		if strings.Contains(res.Err.Error(), "could not find schema") {
+			return fmt.Errorf("%w: %w", errNoSchema, res.Err)
+		}
 		return res.Err
 	}
 	return fmt.Errorf("validation status %d", res.Status)
@@ -190,6 +219,10 @@ func (d *Drafter) validate(doc []byte) error {
 
 // recheck is gate 2: the finding must be gone, and no finding that was not
 // there before may appear.
+//
+// shortcut: it rebuilds the spec and runs every rule once per patch, so the
+// cost is findings times objects. That is instant for a folder of tens of
+// objects; for hundreds, run the rules on the changed object only.
 func (d *Drafter) recheck(f rules.Finding, docs [][]byte) error {
 	spec, err := collector.Spec(docs)
 	if err != nil {
