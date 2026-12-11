@@ -96,8 +96,14 @@ func tcpProbe(obj map[string]any, f rules.Finding) (edit, bool) {
 		return edit{}, false
 	}
 	probe := map[string]any{"tcpSocket": map[string]any{"port": port}, "periodSeconds": 10}
-	return edit{note: "A TCP check only proves the port is open; an HTTP health endpoint is better where the app has one."},
-		set(obj, f.FieldPath, probe) == nil
+	note := "A TCP check only proves the port is open; an HTTP health endpoint is better where the app has one."
+	if f.RuleID == "probe-liveness-missing" {
+		// Without a delay, an app that takes longer than about 30s to open
+		// its port is restarted before it is up, again and again.
+		probe["initialDelaySeconds"] = 30
+		note += " An app that takes longer than 30 seconds to open its port needs a startupProbe or a longer initialDelaySeconds, or it restarts in a loop."
+	}
+	return edit{note: note}, set(obj, f.FieldPath, probe) == nil
 }
 
 func selectorLabels(obj map[string]any) (map[string]any, bool) {

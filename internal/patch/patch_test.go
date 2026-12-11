@@ -248,6 +248,13 @@ func TestTemplatesRefuse(t *testing.T) {
 	if v, _ := get(obj, at+"readinessProbe.tcpSocket.port"); v != 8080 {
 		t.Errorf("probe port %v, want the TCP port", v)
 	}
+	if _, ok := get(obj, at+"readinessProbe.initialDelaySeconds"); ok {
+		t.Error("readiness probe got a start delay")
+	}
+	e, _ := tcpProbe(obj, rules.Finding{RuleID: "probe-liveness-missing", FieldPath: at + "livenessProbe"})
+	if v, _ := get(obj, at+"livenessProbe.initialDelaySeconds"); v != 30 || !strings.Contains(e.note, "startupProbe") {
+		t.Errorf("liveness probe delay %v, note %q", v, e.note)
+	}
 }
 
 // TestCreatedNamesDoNotClash: a Deployment and a StatefulSet named web each
