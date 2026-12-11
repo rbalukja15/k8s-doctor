@@ -38,7 +38,7 @@ flowchart LR
 
 ## Key contracts
 
-- **Snapshot** ([ADR-0002](adr/0002-collector-and-snapshot.md)): `spec` in both modes, `runtime` in cluster mode only. Secret values and env literals never enter it.
+- **Snapshot** ([ADR-0002](adr/0002-collector-and-snapshot.md)): `spec` in both modes, `runtime` in cluster mode only. Secret values and env literals never enter it. [ADR-0003](adr/0003-generic-objects-and-inspected-config.md) adds typed models for Ingress, NetworkPolicy, SealedSecret, Kong, cert-manager and Argo CD kinds, sanitized generic objects for everything else, and ConfigMap values only for keys the user opts in to.
 - **Rule** (`internal/rules/rule.go`): `ID`, `Category`, `Severity`, `Modes`, `Description`, `Evaluate`. Rules fill resource, field path, message and evidence; the engine stamps rule ID, severity and the stable finding ID.
 - **Finding ID**: `KD-` + the first 16 hex characters of SHA-256 over rule ID, resource reference (`Kind/namespace/name`) and field path. Severity overrides and message wording do not change it.
 - **Not run**: a rule that is disabled, needs another mode, or panics is listed with a reason rather than silently producing nothing.
