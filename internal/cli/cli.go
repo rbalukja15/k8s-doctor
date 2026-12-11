@@ -23,6 +23,7 @@ Usage:
 Commands:
   check     Analyze a snapshot, cluster or manifests folder and report findings
   drift     Compare two kustomize overlays (environments or tenants)
+  targets   List the kustomize targets found in a GitOps repository
   snapshot  Collect a cluster or manifests folder and print the snapshot JSON
   rules     List the built-in rules
   schema    Print the JSON Schema of the --format json report
@@ -97,6 +98,8 @@ func RunEnv(args []string, env Env) int {
 		return snapshotCmd(args[1:], env)
 	case "drift":
 		return driftCmd(args[1:], env)
+	case "targets":
+		return targetsCmd(args[1:], env)
 	}
 	// Bare flags mean check: `k8s-doctor --manifests ./deploy`.
 	if strings.HasPrefix(args[0], "-") {

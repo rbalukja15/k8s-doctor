@@ -1,0 +1,345 @@
+// Package targets finds the kustomize targets in a GitOps repository: the
+// directories that actually get deployed, which are the ones worth checking.
+//
+// Argo CD Applications are the most reliable list, so they win when the
+// repository has any. Without them, every kustomization that no other
+// kustomization references is a target (a leaf overlay).
+package targets
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/rbalukja15/k8s-doctor/internal/collector"
+)
+
+// How a target was found.
+const (
+	SourceArgoCD = "argocd"
+	SourceLeaf   = "leaf"
+)
+
+// Target is one directory to build and check.
+type Target struct {
+	// Path is relative to the root, with forward slashes.
+	Path string `json:"path"`
+	// Source is argocd or leaf.
+	Source string `json:"source"`
+	// Applications are the Argo CD Applications that deploy Path, sorted.
+	Applications []string `json:"applications,omitempty"`
+}
+
+// Skipped is an Application source that is not a local target.
+type Skipped struct {
+	Application string `json:"application,omitempty"`
+	// File is the manifest the Application was read from, relative to the
+	// root.
+	File   string `json:"file"`
+	Path   string `json:"path,omitempty"`
+	Reason string `json:"reason"`
+}
+
+// Result is the outcome of discovery.
+type Result struct {
+	Root    string    `json:"root"`
+	Targets []Target  `json:"targets"`
+	Skipped []Skipped `json:"skipped"`
+}
+
+// Discover finds the targets under root.
+func Discover(root string) (Result, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return Result{}, err
+	}
+	if !info.IsDir() {
+		return Result{}, fmt.Errorf("%s is not a directory", root)
+	}
+	res := Result{Root: root, Targets: []Target{}, Skipped: []Skipped{}}
+	var kustomizations []string
+	var apps []app
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if p != root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			if isKustomization(p) {
+				kustomizations = append(kustomizations, p)
+			}
+			return nil
+		}
+		if !isManifest(p) {
+			return nil
+		}
+		found, skipped, err := readApplications(root, p)
+		if err != nil {
+			return err
+		}
+		apps = append(apps, found...)
+		res.Skipped = append(res.Skipped, skipped...)
+		return nil
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	if len(apps) > 0 || len(res.Skipped) > 0 {
+		res.Targets, res.Skipped = fromApplications(root, apps, res.Skipped)
+		return res, nil
+	}
+	leaves, err := leafKustomizations(root, kustomizations)
+	if err != nil {
+		return Result{}, err
+	}
+	res.Targets = leaves
+	return res, nil
+}
+
+// Filter keeps the targets whose path matches glob, in path.Match syntax
+// with forward slashes; "*" does not cross a slash. An empty glob keeps all.
+func Filter(ts []Target, glob string) ([]Target, error) {
+	if glob == "" {
+		return ts, nil
+	}
+	if _, err := path.Match(glob, ""); err != nil {
+		return nil, fmt.Errorf("bad --targets pattern %q: %w", glob, err)
+	}
+	out := []Target{}
+	for _, t := range ts {
+		if ok, _ := path.Match(strings.TrimSuffix(glob, "/"), t.Path); ok {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func isManifest(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".yaml", ".yml", ".json":
+		return true
+	}
+	return false
+}
+
+// app is one source of one Application.
+type app struct {
+	name, file, path string
+}
+
+// application is the part of an Argo CD Application that discovery reads.
+type application struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Metadata   struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Spec struct {
+		Source  *appSource  `json:"source"`
+		Sources []appSource `json:"sources"`
+	} `json:"spec"`
+}
+
+type appSource struct {
+	RepoURL string `json:"repoURL"`
+	Path    string `json:"path"`
+	Chart   string `json:"chart"`
+	Ref     string `json:"ref"`
+}
+
+// readApplications returns the sources of every Argo CD Application in one
+// file. A file that does not parse is not an error, since a repository
+// holds templates and other YAML that is not Kubernetes; but one that
+// mentions argoproj.io is reported, so a broken Application is not
+// silently dropped.
+func readApplications(root, file string) ([]app, []Skipped, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !bytes.Contains(data, []byte("argoproj.io")) {
+		return nil, nil, nil
+	}
+	rel := relPath(root, file)
+	docs, err := collector.SplitDocuments(data)
+	if err != nil {
+		return nil, []Skipped{{File: rel, Reason: "unreadable YAML: " + err.Error()}}, nil
+	}
+	var apps []app
+	var skipped []Skipped
+	for _, doc := range docs {
+		var a application
+		if err := json.Unmarshal(doc, &a); err != nil {
+			continue
+		}
+		if a.Kind != "Application" || !strings.HasPrefix(a.APIVersion, "argoproj.io/") {
+			continue
+		}
+		sources := a.Spec.Sources
+		if a.Spec.Source != nil {
+			sources = append([]appSource{*a.Spec.Source}, sources...)
+		}
+		if len(sources) == 0 {
+			skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Reason: "no source"})
+		}
+		for _, s := range sources {
+			switch {
+			case s.Chart != "":
+				skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Path: s.Chart, Reason: "Helm chart from a chart repository"})
+			case s.Path == "" && s.Ref != "":
+				// A ref-only source supplies values files to another
+				// source; it deploys nothing itself.
+			case s.Path == "":
+				skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Reason: "source has no path"})
+			default:
+				apps = append(apps, app{name: a.Metadata.Name, file: rel, path: s.Path})
+			}
+		}
+	}
+	return apps, skipped, nil
+}
+
+// fromApplications turns Application sources into targets. Paths are
+// relative to the repository root. A path that leaves the root or does not
+// exist under it is taken to belong to another repository; a directory
+// with a Chart.yaml and no kustomization is a Helm chart.
+func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []Skipped) {
+	byPath := map[string]*Target{}
+	for _, a := range apps {
+		clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(a.path), "/"))
+		dir := filepath.Join(root, filepath.FromSlash(clean))
+		reason := ""
+		switch {
+		case clean == ".." || strings.HasPrefix(clean, "../"):
+			reason = "path leaves the root"
+		case !isDir(dir):
+			reason = "path not found under the root (another repository?)"
+		case !isKustomization(dir) && exists(filepath.Join(dir, "Chart.yaml")):
+			reason = "Helm chart"
+		}
+		if reason != "" {
+			skipped = append(skipped, Skipped{Application: a.name, File: a.file, Path: a.path, Reason: reason})
+			continue
+		}
+		t, ok := byPath[clean]
+		if !ok {
+			t = &Target{Path: clean, Source: SourceArgoCD}
+			byPath[clean] = t
+		}
+		if a.name != "" && !slices.Contains(t.Applications, a.name) {
+			t.Applications = append(t.Applications, a.name)
+		}
+	}
+	targets := make([]Target, 0, len(byPath))
+	for _, t := range byPath {
+		sort.Strings(t.Applications)
+		targets = append(targets, *t)
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].Path < targets[j].Path })
+	sort.SliceStable(skipped, func(i, j int) bool {
+		if skipped[i].File != skipped[j].File {
+			return skipped[i].File < skipped[j].File
+		}
+		return skipped[i].Application < skipped[j].Application
+	})
+	return targets, skipped
+}
+
+// leafKustomizations returns every kustomization under root that no other
+// one references through resources, components or bases. Components are
+// never targets: they cannot be built on their own.
+func leafKustomizations(root string, dirs []string) ([]Target, error) {
+	referenced := map[string]bool{}
+	component := map[string]bool{}
+	for _, dir := range dirs {
+		k, err := readRefs(dir)
+		if err != nil {
+			return nil, err
+		}
+		if k.Component {
+			component[dir] = true
+		}
+		for _, ref := range k.Refs {
+			if isRemote(ref) {
+				continue
+			}
+			referenced[filepath.Clean(filepath.Join(dir, filepath.FromSlash(ref)))] = true
+		}
+	}
+	targets := []Target{}
+	for _, dir := range dirs {
+		if referenced[filepath.Clean(dir)] || component[dir] {
+			continue
+		}
+		targets = append(targets, Target{Path: relPath(root, dir), Source: SourceLeaf})
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].Path < targets[j].Path })
+	return targets, nil
+}
+
+// isRemote reports whether a kustomization reference is a URL rather than
+// a local path.
+func isRemote(ref string) bool {
+	return strings.Contains(ref, "://") || strings.HasPrefix(ref, "git@") ||
+		strings.HasPrefix(ref, "github.com/") || strings.HasPrefix(ref, "gitlab.com/")
+}
+
+func relPath(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return filepath.ToSlash(p)
+	}
+	return filepath.ToSlash(rel)
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+func isKustomization(dir string) bool { return collector.KustomizationFile(dir) != "" }
+
+// refs is what discovery needs from a kustomization.
+type refs struct {
+	Component bool
+	// Refs are the resources, components and bases entries.
+	Refs []string
+}
+
+func readRefs(dir string) (refs, error) {
+	file := filepath.Join(dir, collector.KustomizationFile(dir))
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return refs{}, err
+	}
+	var k struct {
+		Kind       string   `json:"kind"`
+		Resources  []string `json:"resources"`
+		Components []string `json:"components"`
+		Bases      []string `json:"bases"`
+	}
+	if err := yaml.Unmarshal(data, &k); err != nil {
+		return refs{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return refs{
+		Component: k.Kind == "Component",
+		Refs:      slices.Concat(k.Resources, k.Components, k.Bases),
+	}, nil
+}

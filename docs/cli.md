@@ -11,6 +11,7 @@ $ k8s-doctor check --snapshot snapshot.json --format json > report.json
 $ k8s-doctor check --snapshot snapshot.json --format html > report.html   # one self-contained page
 $ k8s-doctor check --snapshot snapshot.json --report report.json --fail-on medium
 $ k8s-doctor drift --base overlays/staging --target overlays/prod/tenant/acme   # overlay drift
+$ k8s-doctor targets --root ~/src/gitops                 # the overlays a GitOps repo deploys
 $ k8s-doctor rules                                      # list built-in rules
 $ k8s-doctor schema                                     # JSON Schema of the report
 ```
@@ -117,6 +118,22 @@ With `--patches`, `check` drafts a manifest change for findings whose rule has a
 A patch that fails a gate is dropped, and stderr says how many were. Templates exist for: `image-pull-policy-stale`, `security-privileged`, `security-privilege-escalation`, `security-root-filesystem-writable`, `security-run-as-root`, `resources-memory-limit-missing` (limit from the memory request), `probe-readiness-missing` and `probe-liveness-missing` (a TCP probe on the first container port), `spread-missing`, `pdb-missing` (creates a PDB), `pdb-blocks-drain` and `api-version-removed`. Some patches carry a note about what to check before applying, for example that a read-only root filesystem needs writable volumes for paths the app writes to. A template that cannot apply, such as a probe for a container with no ports, drafts nothing.
 
 Patches are only drafted in manifest mode, because a cluster or snapshot has no source file to change. In a kustomize overlay the diff shows the built object; carry the change into the base or a patch in the overlay. The JSON report adds a `patch` object (`action` `modify` or `create`, `resource`, `diff`, `note`) to each patched finding, and the HTML report shows the diff under the finding.
+
+## Targets
+
+```console
+$ k8s-doctor targets --root ~/src/gitops
+$ k8s-doctor targets --root ~/src/gitops --targets 'deployables/*/overlays/prod/tenant/*' --format json
+```
+
+`targets` lists the directories in a GitOps repository that get deployed, which are the ones worth checking. It looks in this order:
+
+1. **Argo CD Applications.** Every `Application` manifest under the root (any `.yaml`, `.yml` or `.json` file, in any folder) names its targets: `spec.source.path` and each `spec.sources[].path`, relative to the root. Several Applications on one path make one target that lists all of them.
+2. **Leaf overlays.** Only when the root holds no Application at all: every kustomization that no other kustomization under the root references through `resources`, `components` or `bases`. Bases, shared layers and components are therefore not targets.
+
+Sources that are not local targets are listed under "Skipped:" with a reason instead of failing the run: a Helm chart from a chart repository (`chart`), a local directory with a `Chart.yaml` and no kustomization, a path that does not exist under the root (usually another repository), a path that leaves the root, and an Application file that mentions `argoproj.io` but does not parse. A `ref`-only source, which only supplies values files, is ignored. Hidden directories such as `.git` are not searched.
+
+`--targets` narrows the list with a pattern over the target path, in Go's `path.Match` syntax: `*` matches within one path segment and does not cross `/`. `--format json` prints `root`, `targets` (each with `path`, `source` `argocd` or `leaf`, and `applications`) and `skipped`. Checking every target in one run (`check --root`) comes with the per-target report (#41).
 
 ## Drift
 

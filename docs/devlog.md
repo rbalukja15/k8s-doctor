@@ -2,6 +2,12 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: GitOps target discovery
+
+- Argo CD Applications are the list of what gets deployed, so they win whenever the repo has one. Leaf overlays (kustomizations nobody references) are the fallback, and on the GitOps fixture both give the same four overlays.
+- "Not a local target" is a result, not an error: Helm charts, other repositories and paths leaving the root are listed as skipped with a reason. A file that mentions `argoproj.io` but does not parse is reported the same way, so a broken Application is not silently missing from the list.
+- Whether a path belongs to another repository is decided by whether it exists under the root, not by comparing `repoURL` with the git remote. A repo cloned under another URL, or mirrored, would otherwise lose every target.
+
 ## 2026-12-11: Validated patches
 
 - Patches come from per-rule templates, not the LLM: each edits a deep copy of the parsed manifest at the finding's field path (`containers[name=app]`-style segments), or creates a new object for `pdb-missing`. LLM-drafted patches for rules without a template are left for later; they would go through the same gates.

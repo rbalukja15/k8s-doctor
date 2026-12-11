@@ -110,6 +110,14 @@ func Spec(docs [][]byte) (snapshot.Spec, error) {
 	return b.spec(), nil
 }
 
+// KustomizationFile returns the name of the kustomization file in dir, or
+// "" if dir holds none.
+func KustomizationFile(dir string) string { return findKustomization(dir) }
+
+// SplitDocuments splits a multi-document YAML (or JSON) stream into JSON
+// documents, skipping empty ones.
+func SplitDocuments(data []byte) ([][]byte, error) { return splitDocuments(data) }
+
 func findKustomization(dir string) string {
 	for _, name := range kustomizationFiles {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
