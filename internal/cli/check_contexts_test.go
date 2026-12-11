@@ -175,9 +175,16 @@ func TestCheckContextsDuplicates(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Fatalf("code %d, stderr %s", code, errOut)
 	}
-	var rep report.MultiReport
-	if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Targets) != 1 || rep.Targets[0].Path != "prod" {
-		t.Errorf("targets %+v, %v", rep.Targets, err)
+	// One distinct context is a plain single-context run: a v1 report.
+	var rep struct {
+		SchemaVersion string `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || rep.SchemaVersion != report.SchemaVersion {
+		t.Errorf("report %+v, %v\n%s", rep, err, out[:min(len(out), 300)])
+	}
+	code, _, errOut = run("check", "--cluster", "--kubeconfig", kubeconfig, "--context", "staging,staging", "--format", "json")
+	if code != cli.ExitError || !strings.Contains(errOut, "context staging: credentials expired") {
+		t.Errorf("staging,staging: code %d, stderr %q", code, errOut)
 	}
 }
 

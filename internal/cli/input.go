@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
@@ -59,9 +60,10 @@ func (i *inputOptions) clusterFlagsSet() bool {
 	return i.kubeconfig != "" || len(i.kubeContexts) > 0 || i.allContexts || len(i.namespaces) > 0 || i.skipSecrets
 }
 
-// multiContext reports whether the run covers several contexts.
+// multiContext reports whether the run covers several distinct contexts;
+// --context a,a is a single-context run.
 func (i *inputOptions) multiContext() bool {
-	return len(i.kubeContexts) > 1 || i.allContexts
+	return len(slices.Compact(slices.Sorted(slices.Values(i.kubeContexts)))) > 1 || i.allContexts
 }
 
 // collectContext reads one context ("" is the current one).
@@ -136,7 +138,7 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 	switch {
 	case i.cluster:
 		name := ""
-		if len(i.kubeContexts) == 1 {
+		if len(i.kubeContexts) > 0 { // all the same name, or multiContext would be set
 			name = i.kubeContexts[0]
 		}
 		snap, err := i.collectContext(name)
