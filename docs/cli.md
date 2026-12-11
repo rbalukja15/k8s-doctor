@@ -195,7 +195,7 @@ It takes `--base` and `--target` (both required), plus `--config`, `--format`, `
 | Code | Meaning |
 |---|---|
 | 0 | No findings at or above `--fail-on`. |
-| 1 | Error: unreadable input or config, unknown rule ID, failed write; with `--root --fail-on-build-error`, a target that failed to build; with several contexts, a context that could not be read. |
+| 1 | Error: unreadable input or config, unknown rule ID, failed write; with `--root --fail-on-build-error`, a target that failed to build; with several contexts, a context that could not be read (1 wins over a findings code, as with `--fail-on-build-error`: the run is incomplete, and stderr names the context). |
 | 2 | Usage error: bad flag value, no input or more than one. |
 | 10, 11, 12, 13 | Findings at or above `--fail-on`; the worst is low, medium, high or critical. |
 
