@@ -261,8 +261,13 @@ func TestCheckRootSkippedFilter(t *testing.T) {
 	if strings.Contains(out, "gone") {
 		t.Errorf("a skipped source outside the filter is shown:\n%s", out)
 	}
+	// Matching only a skipped source is not a typo.
+	_, out, errOut := run("check", "--root", root, "--targets", "./web/tenant/gone")
+	if !strings.Contains(out, "gone") || strings.Contains(errOut, "matches none") {
+		t.Errorf("skipped-only match: stderr %q\n%s", errOut, out)
+	}
 
-	_, _, errOut := run("check", "--root", writeRepo(t))
+	_, _, errOut = run("check", "--root", writeRepo(t))
 	if !strings.Contains(errOut, "warning: 1 target failed to build and was not checked") {
 		t.Errorf("stderr %q", errOut)
 	}

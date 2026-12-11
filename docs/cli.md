@@ -60,7 +60,7 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--schemas <dir>` | `$K8S_DOCTOR_SCHEMAS` or `.cache/schemas/v1.31.0-standalone-strict` | Kubernetes JSON schemas for the patch schema gate, fetched with `make schemas`. |
 | `--root <dir>` | | Check every kustomize target of a GitOps repository and write a v2 report. See [Targets](#targets). |
 | `--targets <pattern>` | | With `--root`, only targets whose path matches. |
-| `--fail-on-build-error` | off | With `--root`, exit 1 when any target fails to build. |
+| `--fail-on-build-error` | off | With `--root`, exit 1 when any target fails to build. **Without it, a target that fails to build is not checked and does not fail the run**; set it in CI. |
 | `--no-llm` | off | Never call an LLM; explanations use deterministic rule descriptions and the report's `input.llm` is `false`. |
 
 When `.k8s-doctor.yaml` contains an `llm` block, the `openai-compatible`
