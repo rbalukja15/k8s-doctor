@@ -1,4 +1,4 @@
-description: "A GET-only route with a #GET scope, a POST route with explicit POST permission, an unscoped permission, a route without the authz plugin, a plugin with no permissions list, and an uninspected example key."
+description: "A GET-only route with a #GET scope, a POST route with explicit POST permission, an unscoped permission, a route without the authz plugin, a plugin with no permissions list, comma-separated scopes, a disabled plugin, and an uninspected example key."
 kind: near-miss
 rules:
   - apisix-mutation-route-unscoped

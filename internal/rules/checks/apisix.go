@@ -67,7 +67,10 @@ func newMutationRouteUnscoped() rules.Rule {
 		description: "An APISIX route (from an inspected apisix.yaml ConfigMap key) accepts POST, PUT, PATCH or DELETE, " +
 			"explicitly or by listing no methods, and uses the configured authorization plugin, but no permission names " +
 			"a scope for that method: permissions scoped only to #GET let anyone with read access write. A permission " +
-			"without a scope covers every method. Plugins from the route's plugin_config_id count; plugins from a service_id " +
+			"without a scope covers every method; scopes are compared to method names, several may be listed with commas " +
+			"(res#GET,POST), and a scope that is not a method name (res#write) covers nothing. An empty permissions list " +
+			"covers nothing. A plugin switched off with _meta.disable is skipped. Routes without id or name are named by " +
+			"their index when their URI is not unique. Plugins from the route's plugin_config_id count; plugins from a service_id " +
 			"are not followed, and a plugin config with no permissions list (lazy_load_paths) is not judged. An apisix.yaml " +
 			"that does not parse is reported too. Needs params, and " +
 			"the ConfigMap key must be listed in inspect.configMapKeys.",
@@ -119,10 +122,14 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			})
 			continue
 		}
+		keys := map[string]int{}
+		for i := range src.config.Routes {
+			keys[src.config.Routes[i].Key()]++
+		}
 		for i := range src.config.Routes {
 			route := &src.config.Routes[i]
 			raw, ok := src.config.Plugins(route)[r.params.AuthzPlugin]
-			if !ok {
+			if !ok || disabled(raw) {
 				continue
 			}
 			perms, ok := permissions(raw, r.params.PermissionsField)
@@ -136,9 +143,15 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			if len(missing) == 0 {
 				continue
 			}
+			// Routes without id or name often share a URI; the index keeps
+			// their findings apart.
+			seg := fmt.Sprintf("routes[%d]", i)
+			if keys[route.Key()] == 1 {
+				seg = "routes[id=" + route.Key() + "]"
+			}
 			out = append(out, rules.Finding{
 				Resource:  src.ref(),
-				FieldPath: field + ".routes[id=" + route.Key() + "].plugins." + r.params.AuthzPlugin + "." + r.params.PermissionsField,
+				FieldPath: field + "." + seg + ".plugins." + r.params.AuthzPlugin + "." + r.params.PermissionsField,
 				Message: "APISIX route " + route.Key() + " (" + strings.Join(route.Paths(), ", ") + ") accepts " +
 					strings.Join(missing, ", ") + " but " + r.params.AuthzPlugin + " grants no permission for it",
 				Evidence: map[string]string{
@@ -166,14 +179,27 @@ func (r mutationRouteUnscoped) uncovered(route *apisix.Route, perms []string) []
 	var missing []string
 	for _, m := range accepted {
 		covered := slices.ContainsFunc(perms, func(p string) bool {
-			_, scope, scoped := strings.Cut(p, r.params.ScopeSeparator)
-			return !scoped || strings.EqualFold(scope, m)
+			_, scopes, scoped := strings.Cut(p, r.params.ScopeSeparator)
+			return !scoped || slices.ContainsFunc(strings.Split(scopes, ","), func(sc string) bool {
+				return strings.EqualFold(strings.TrimSpace(sc), m)
+			})
 		})
 		if !covered {
 			missing = append(missing, m)
 		}
 	}
 	return missing
+}
+
+// disabled reports whether the plugin config switches the plugin off with
+// _meta.disable.
+func disabled(raw json.RawMessage) bool {
+	var cfg struct {
+		Meta struct {
+			Disable bool `json:"disable"`
+		} `json:"_meta"`
+	}
+	return json.Unmarshal(raw, &cfg) == nil && cfg.Meta.Disable
 }
 
 // permissions reads the list of strings in the plugin config field, and
