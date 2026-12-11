@@ -49,6 +49,45 @@ type Snapshot struct {
 	Source        Source   `json:"source"`
 	Spec          Spec     `json:"spec"`
 	Runtime       *Runtime `json:"runtime,omitempty"`
+	// Inspected holds the ConfigMap values the user opted in to with
+	// inspect.configMapKeys (ADR-0003). SENSITIVE: these are real
+	// configuration values. Rules may read them; reports, the LLM layer and
+	// the snapshot command never output them.
+	Inspected []InspectedValue `json:"inspected,omitempty"`
+}
+
+// InspectedValue is one ConfigMap key's value, with URL credentials
+// scrubbed, and the ${VAR} placeholders in it.
+type InspectedValue struct {
+	Namespace    string        `json:"namespace"`
+	ConfigMap    string        `json:"configMap"`
+	Key          string        `json:"key"`
+	Value        string        `json:"value"`
+	Placeholders []Placeholder `json:"placeholders,omitempty"`
+}
+
+// Unresolved reasons for a placeholder.
+const (
+	// UnresolvedSecret: the variable comes from a Secret or SealedSecret,
+	// whose values are never read.
+	UnresolvedSecret = "secret"
+	// UnresolvedUnknown: no source with a readable value was found, or the
+	// containers that use the ConfigMap disagree on the source.
+	UnresolvedUnknown = "unknown"
+	// UnresolvedNotInspected: the value is in a ConfigMap key that
+	// inspect.configMapKeys does not name, so it is not copied out.
+	UnresolvedNotInspected = "not-inspected"
+)
+
+// Placeholder is a ${VAR} in an inspected value. Exactly one of Value and
+// Unresolved is set.
+type Placeholder struct {
+	Name       string `json:"name"`
+	Value      string `json:"value,omitempty"`
+	Unresolved string `json:"unresolved,omitempty"`
+	// From says where the value comes from, or would: "ConfigMap/ns/name:key",
+	// "Secret/ns/name:key" or "literal".
+	From string `json:"from,omitempty"`
 }
 
 // Source records where a snapshot was collected from.

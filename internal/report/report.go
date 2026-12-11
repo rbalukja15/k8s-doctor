@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
@@ -76,6 +77,25 @@ type Finding struct {
 	rules.Finding
 	Category    string      `json:"category"`
 	Explanation Explanation `json:"explanation"`
+	// Patch is a suggested fix that passed both patch gates (#18), shown
+	// and never applied. Only set with check --patches.
+	Patch *Patch `json:"patch,omitempty"`
+}
+
+// Patch actions.
+const (
+	PatchModify = "modify"
+	PatchCreate = "create"
+)
+
+// Patch is a suggested manifest change for one finding.
+type Patch struct {
+	// Action is modify (change Resource) or create (add Resource).
+	Action   string               `json:"action"`
+	Resource snapshot.ResourceRef `json:"resource"`
+	// Diff is a unified diff of the object's YAML.
+	Diff string `json:"diff"`
+	Note string `json:"note,omitempty"`
 }
 
 // Explanation is the human-readable "why this matters" for a finding.
@@ -84,8 +104,9 @@ type Explanation struct {
 	Source string `json:"source"`
 }
 
-// Group is a set of related findings with one root cause (#17). Empty
-// until correlation lands.
+// Group is a set of related findings with one root cause (#17), formed by
+// internal/correlate. Narrative is set only when the LLM wrote one and it
+// passed the faithfulness check.
 type Group struct {
 	ID         string         `json:"id"`
 	Title      string         `json:"title"`
@@ -111,6 +132,12 @@ type Options struct {
 	Now          time.Time
 	LLM          bool
 	Explanations map[string]string
+	// Groups are the root-cause groups to report, from correlate.Groups.
+	Groups []correlate.Group
+	// Narratives are LLM root-cause narratives keyed by group ID.
+	Narratives map[string]string
+	// Patches are gated patches keyed by finding ID.
+	Patches map[string]Patch
 }
 
 // Build assembles a report from an engine result. Finding and rule order
@@ -159,10 +186,24 @@ func Build(snap *snapshot.Snapshot, reg *rules.Registry, engine *rules.Engine, r
 		if text, ok := opts.Explanations[f.ID]; ok && text != "" {
 			explanation = Explanation{Text: text, Source: SourceLLM}
 		}
+		var patch *Patch
+		if p, ok := opts.Patches[f.ID]; ok {
+			patch = &p
+		}
 		r.Findings = append(r.Findings, Finding{
 			Finding:     f,
 			Category:    rule.Category(),
 			Explanation: explanation,
+			Patch:       patch,
+		})
+	}
+	for _, g := range opts.Groups {
+		r.Groups = append(r.Groups, Group{
+			ID:         g.ID,
+			Title:      g.Title,
+			Severity:   g.Severity,
+			FindingIDs: g.FindingIDs,
+			Narrative:  opts.Narratives[g.ID],
 		})
 	}
 	r.summarize(len(res.RulesRun), len(res.NotRun))

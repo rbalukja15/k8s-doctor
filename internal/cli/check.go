@@ -8,10 +8,14 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/rbalukja15/k8s-doctor/internal/collector"
 	"github.com/rbalukja15/k8s-doctor/internal/config"
+	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/llm"
+	"github.com/rbalukja15/k8s-doctor/internal/patch"
 	"github.com/rbalukja15/k8s-doctor/internal/report"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
 	"github.com/rbalukja15/k8s-doctor/internal/rules/checks"
@@ -22,7 +26,8 @@ import (
 const checkUsage = `Usage: k8s-doctor check [flags]
 
 Analyze one input and report findings, most severe first. Exactly one of
---snapshot, --cluster or --manifests is required.
+--snapshot, --cluster, --manifests or --root is required. --root checks
+every kustomize target of a GitOps repository and writes a v2 report.
 
 Exit codes:
   0   no findings at or above --fail-on
@@ -70,6 +75,15 @@ type checkOptions struct {
 	explain    bool
 	enable     listFlag
 	disable    listFlag
+	patches    bool
+	schemas    string
+	// root, targets and failOnBuildError drive a multi-target run.
+	root             string
+	targets          string
+	failOnBuildError bool
+	// changed and diffBase narrow --root to the targets a change affects.
+	changed  listFlag
+	diffBase string
 }
 
 func check(args []string, env Env) int {
@@ -91,6 +105,13 @@ func check(args []string, env Env) int {
 	fs.BoolVar(&o.explain, "explain", false, "print each finding's explanation in text output")
 	fs.Var(&o.enable, "enable-rule", "enable rules by ID (repeatable, comma-separated)")
 	fs.Var(&o.disable, "disable-rule", "disable rules by ID (repeatable, comma-separated)")
+	fs.BoolVar(&o.patches, "patches", false, "with --manifests, suggest patches that pass the schema and re-run gates (shown, never applied)")
+	fs.StringVar(&o.schemas, "schemas", defaultSchemaDir(env), "Kubernetes JSON schema directory for --patches (make schemas; or $"+schemaDirEnv+")")
+	fs.StringVar(&o.root, "root", "", "check every kustomize target found under this repository root (see k8s-doctor targets); writes a v2 report")
+	fs.StringVar(&o.targets, "targets", "", `with --root, only targets whose path matches this pattern ("*" does not cross "/")`)
+	fs.BoolVar(&o.failOnBuildError, "fail-on-build-error", false, "with --root, exit 1 when any target fails to build")
+	fs.Var(&o.changed, "changed", "with --root, check only targets these changed files affect (repeatable, comma-separated; - reads paths from stdin)")
+	fs.StringVar(&o.diffBase, "diff-base", "", "with --root, check only targets affected by git diff --name-only <ref>...HEAD")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -114,6 +135,12 @@ func check(args []string, env Env) int {
 }
 
 func runCheck(o *checkOptions, env Env) (int, error) {
+	if o.root != "" {
+		return runCheckRoot(o, env)
+	}
+	if o.targets != "" || o.failOnBuildError || len(o.changed) > 0 || o.diffBase != "" {
+		return 0, fmt.Errorf("%w: --targets, --fail-on-build-error, --changed and --diff-base need --root", errUsage)
+	}
 	failOn, err := parseFailOn(o.failOn)
 	if err != nil {
 		return 0, err
@@ -125,12 +152,19 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if o.patches && o.input.manifests == "" {
+		return 0, fmt.Errorf("%w: --patches needs --manifests: only manifests can be patched", errUsage)
+	}
 
-	snap, err := o.input.load()
+	cfg, err := loadConfig(o.configPath)
 	if err != nil {
 		return 0, err
 	}
-	cfg, err := loadConfig(o.configPath)
+	o.input.inspectKeys = cfg.Inspect.ConfigMapKeys
+	if o.input.cluster && (len(cfg.Inspect.ConfigMapKeys) > 0 || len(cfg.Inspect.ConfigMaps) > 0) {
+		fmt.Fprintln(env.Stderr, "warning: inspect (configMapKeys, configMaps) is not read in cluster mode yet; the snapshot holds no ConfigMap values")
+	}
+	snap, err := o.input.load()
 	if err != nil {
 		return 0, err
 	}
@@ -150,6 +184,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	}
 	llmEnabled := o.llm && !o.noLLM
 	llmUsed := false
+	groups := correlate.Groups(snap, res.Findings)
+	narratives := map[string]string{}
 	if llmEnabled {
 		provider, err := llm.NewFromConfig(cfg.LLM, env.Getenv)
 		if err != nil {
@@ -157,10 +193,23 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		}
 		var failed int
 		var firstFailure error
+		// One time limit covers all LLM work. Narratives go first, with at
+		// most half of it: there are few of them and they are the most
+		// useful text, so slow explanations must not starve them, nor
+		// they the explanations.
 		ctx, cancel := context.WithTimeout(context.Background(), llmExplanationDeadline)
+		narrCtx, narrCancel := context.WithTimeout(ctx, llmExplanationDeadline/2)
+		var narrFailed int
+		var narrFailure error
+		narratives, narrFailed, narrFailure = narrateGroups(narrCtx, provider, groups, res.Findings, reg, *snap)
+		narrCancel()
 		explanations, failed, firstFailure = explainFindings(ctx, provider, res.Findings, reg, *snap)
 		cancel()
-		llmUsed = len(explanations) > 0
+		llmUsed = len(explanations) > 0 || len(narratives) > 0
+		if narrFailed > 0 {
+			fmt.Fprintf(env.Stderr, "warning: LLM narratives failed for %d of %d groups (first failure: %s); groups are shown without one\n",
+				narrFailed, len(groups), strings.TrimSpace(llm.RedactText(narrFailure.Error())))
+		}
 		if failed > 0 {
 			reason := "unknown LLM error"
 			if firstFailure != nil {
@@ -169,15 +218,24 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 			fmt.Fprintf(env.Stderr, "warning: LLM explanations failed for %d of %d findings (first failure: %s); using rule descriptions\n", failed, len(res.Findings), reason)
 		}
 	}
+	var patches map[string]report.Patch
+	if o.patches {
+		if patches, err = draftPatches(o, snap, engine, res.Findings, env); err != nil {
+			return 0, err
+		}
+	}
 	rep := report.Build(snap, reg, engine, res, report.Options{
 		Version:      version.Version,
 		Now:          time.Now(),
 		LLM:          llmUsed,
 		Explanations: explanations,
+		Groups:       groups,
+		Narratives:   narratives,
+		Patches:      patches,
 	})
 
 	if o.reportPath != "" {
-		if err := writeReportFile(rep, o.reportPath); err != nil {
+		if err := writeJSONFile(rep.WriteJSON, o.reportPath); err != nil {
 			return 0, err
 		}
 	}
@@ -250,6 +308,129 @@ func explainFindings(ctx context.Context, provider llm.Client, findings []rules.
 	return explanations, failed, firstFailure
 }
 
+// schemaDirEnv overrides the default --schemas directory.
+const schemaDirEnv = "K8S_DOCTOR_SCHEMAS"
+
+// defaultSchemaDir is $K8S_DOCTOR_SCHEMAS, or where make schemas puts the
+// schemas when run from the repository root.
+func defaultSchemaDir(env Env) string {
+	if env.Getenv != nil {
+		if dir := env.Getenv(schemaDirEnv); dir != "" {
+			return dir
+		}
+	}
+	return ".cache/schemas/v1.31.0-standalone-strict"
+}
+
+// draftPatches drafts and gates a patch per finding and reports on stderr
+// how many a gate suppressed.
+func draftPatches(o *checkOptions, snap *snapshot.Snapshot, engine *rules.Engine, findings []rules.Finding, env Env) (map[string]report.Patch, error) {
+	docs, err := collector.DocumentsWith(o.input.manifests, collector.ManifestOptions{LoadRestrictor: o.input.loadRestrictor})
+	if err != nil {
+		return nil, err
+	}
+	d, err := patch.New(docs, snap, engine, o.schemas)
+	if err != nil {
+		return nil, err
+	}
+	drafted, suppressed := d.DraftAll(findings)
+	out := make(map[string]report.Patch, len(drafted))
+	for id, p := range drafted {
+		out[id] = report.Patch{Action: p.Action, Resource: p.Resource, Diff: p.Diff, Note: p.Note}
+	}
+	var gated, setup []patch.Suppressed
+	for _, s := range suppressed {
+		if s.Setup {
+			setup = append(setup, s)
+		} else {
+			gated = append(gated, s)
+		}
+	}
+	if len(setup) > 0 {
+		fmt.Fprintf(env.Stderr, "warning: %d %s not shown because %s has no schema for the kind (first: %s); check --schemas\n",
+			len(setup), plural(len(setup), "patch is", "patches are"), o.schemas, setup[0].Reason)
+	}
+	if len(gated) > 0 {
+		fmt.Fprintf(env.Stderr, "note: %d drafted %s failed a gate and %s not shown (first: %s)\n",
+			len(gated), plural(len(gated), "patch", "patches"), plural(len(gated), "is", "are"), gated[0].Reason)
+	}
+	return out, nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// narrateGroups asks for a root-cause narrative per group, with the same
+// bounded number of concurrent calls as explanations.
+func narrateGroups(ctx context.Context, provider llm.Client, groups []correlate.Group, findings []rules.Finding, reg *rules.Registry, snap snapshot.Snapshot) (map[string]string, int, error) {
+	out := map[string]string{}
+	if len(groups) == 0 {
+		return out, 0, nil
+	}
+	byID := map[string]rules.Finding{}
+	for _, f := range findings {
+		byID[f.ID] = f
+	}
+	type result struct {
+		id, narrative string
+		err           error
+	}
+	jobs := make(chan correlate.Group)
+	results := make(chan result, len(groups))
+	var wg sync.WaitGroup
+	for range min(llmExplanationWorkers, len(groups)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for g := range jobs {
+				fs := make([]rules.Finding, 0, len(g.FindingIDs))
+				desc := map[string]string{}
+				for _, id := range g.FindingIDs {
+					f := byID[id]
+					fs = append(fs, f)
+					if rule, ok := reg.Get(f.RuleID); ok {
+						desc[f.RuleID] = rule.Description()
+					}
+				}
+				err := ctx.Err()
+				var narrative string
+				if err == nil {
+					narrative, err = llm.NarrateGroup(ctx, provider, g, fs, desc, snap)
+				}
+				results <- result{g.ID, narrative, err}
+			}
+		}()
+	}
+	for _, g := range groups {
+		jobs <- g
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+
+	// Report the first failure in group order, so the warning is stable.
+	errs := map[string]error{}
+	for r := range results {
+		if r.err != nil {
+			errs[r.id] = r.err
+			continue
+		}
+		out[r.id] = r.narrative
+	}
+	var first error
+	for _, g := range groups {
+		if err, ok := errs[g.ID]; ok {
+			first = err
+			break
+		}
+	}
+	return out, len(errs), first
+}
+
 // parseFailOn returns the threshold severity, or 0 for "none".
 func parseFailOn(v string) (rules.Severity, error) {
 	if strings.EqualFold(v, "none") {
@@ -320,7 +501,8 @@ func useColor(mode string, env Env) (bool, error) {
 	}
 }
 
-func writeReportFile(rep *report.Report, path string) (err error) {
+// writeJSONFile creates path and writes a report to it with write.
+func writeJSONFile(write func(io.Writer) error, path string) (err error) {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
@@ -330,7 +512,7 @@ func writeReportFile(rep *report.Report, path string) (err error) {
 			err = cerr
 		}
 	}()
-	return rep.WriteJSON(f)
+	return write(f)
 }
 
 // checkFormat validates --format.

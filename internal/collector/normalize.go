@@ -208,18 +208,18 @@ func container(c *corev1.Container) snapshot.Container {
 		switch vf := e.ValueFrom; {
 		case vf == nil:
 		case vf.SecretKeyRef != nil:
-			v.Ref, v.Optional = vf.SecretKeyRef.Name, isTrue(vf.SecretKeyRef.Optional)
+			v.Ref, v.Key, v.Optional = vf.SecretKeyRef.Name, vf.SecretKeyRef.Key, isTrue(vf.SecretKeyRef.Optional)
 		case vf.ConfigMapKeyRef != nil:
-			v.Ref, v.Optional = vf.ConfigMapKeyRef.Name, isTrue(vf.ConfigMapKeyRef.Optional)
+			v.Ref, v.Key, v.Optional = vf.ConfigMapKeyRef.Name, vf.ConfigMapKeyRef.Key, isTrue(vf.ConfigMapKeyRef.Optional)
 		}
 		out.Env = append(out.Env, v)
 	}
 	for _, e := range c.EnvFrom {
 		switch {
 		case e.SecretRef != nil:
-			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "secretRef", Ref: e.SecretRef.Name, Optional: isTrue(e.SecretRef.Optional)})
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "secretRef", Ref: e.SecretRef.Name, Prefix: e.Prefix, Optional: isTrue(e.SecretRef.Optional)})
 		case e.ConfigMapRef != nil:
-			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "configMapRef", Ref: e.ConfigMapRef.Name, Optional: isTrue(e.ConfigMapRef.Optional)})
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "configMapRef", Ref: e.ConfigMapRef.Name, Prefix: e.Prefix, Optional: isTrue(e.ConfigMapRef.Optional)})
 		}
 	}
 	return out

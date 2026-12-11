@@ -7,5 +7,5 @@ findings:
     resource: Deployment/webshop-umbrella/umbrella-webshop
     field: spec.template.spec.securityContext.runAsNonRoot
   - rule: drift-field
-    resource: ConfigMap/webshop-umbrella/umbrella-webshop-config-62tm5f627h
+    resource: ConfigMap/webshop-umbrella/umbrella-webshop-config-b7gmm94h7k
     field: data.FEATURE_BETA

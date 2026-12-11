@@ -187,7 +187,9 @@ type EnvFromSource struct {
 	// SourceType is "configMapRef" or "secretRef".
 	SourceType string `json:"sourceType"`
 	Ref        string `json:"ref"`
-	Optional   bool   `json:"optional,omitempty"`
+	// Prefix is prepended to every key the source imports.
+	Prefix   string `json:"prefix,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // Resources holds requests and limits as Kubernetes quantity strings.
@@ -241,6 +243,7 @@ type EnvVar struct {
 	// Ref names the ConfigMap or Secret of a configMapKeyRef or
 	// secretKeyRef, and Optional is its optional flag.
 	Ref      string `json:"ref,omitempty"`
+	Key      string `json:"key,omitempty"`
 	Optional bool   `json:"optional,omitempty"`
 }
 

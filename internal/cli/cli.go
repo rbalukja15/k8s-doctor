@@ -23,9 +23,10 @@ Usage:
 Commands:
   check     Analyze a snapshot, cluster or manifests folder and report findings
   drift     Compare two kustomize overlays (environments or tenants)
+  targets   List the kustomize targets found in a GitOps repository
   snapshot  Collect a cluster or manifests folder and print the snapshot JSON
   rules     List the built-in rules
-  schema    Print the JSON Schema of the --format json report
+  schema    Print the JSON Schema of the --format json report (v2: of check --root)
   version   Print the version
   help      Show this help
 
@@ -62,13 +63,15 @@ func ExitCodeFor(s rules.Severity) int {
 // Env is the process environment the CLI runs in, injectable for tests.
 type Env struct {
 	Stdout, Stderr io.Writer
-	Getenv         func(string) string
+	// Stdin is read by --changed -; nil reads nothing.
+	Stdin  io.Reader
+	Getenv func(string) string
 }
 
 // Run executes the CLI with args (without the program name) and returns the
 // process exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	return RunEnv(args, Env{Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
+	return RunEnv(args, Env{Stdout: stdout, Stderr: stderr, Stdin: os.Stdin, Getenv: os.Getenv})
 }
 
 // RunEnv is Run with an explicit environment.
@@ -87,7 +90,15 @@ func RunEnv(args []string, env Env) int {
 	case "rules":
 		return listRules(env.Stdout, checks.Registry())
 	case "schema":
-		if _, err := env.Stdout.Write(report.Schema); err != nil {
+		schema := report.Schema
+		switch {
+		case len(args) == 2 && args[1] == "v2":
+			schema = report.SchemaV2
+		case len(args) > 2 || len(args) == 2 && args[1] != "v1":
+			fmt.Fprintln(env.Stderr, "usage: k8s-doctor schema [v1|v2]")
+			return ExitUsage
+		}
+		if _, err := env.Stdout.Write(schema); err != nil {
 			return ExitError
 		}
 		return ExitOK
@@ -97,6 +108,8 @@ func RunEnv(args []string, env Env) int {
 		return snapshotCmd(args[1:], env)
 	case "drift":
 		return driftCmd(args[1:], env)
+	case "targets":
+		return targetsCmd(args[1:], env)
 	}
 	// Bare flags mean check: `k8s-doctor --manifests ./deploy`.
 	if strings.HasPrefix(args[0], "-") {

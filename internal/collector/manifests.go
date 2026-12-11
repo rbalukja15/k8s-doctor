@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
@@ -23,6 +24,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/api/types"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 	"sigs.k8s.io/yaml"
 
@@ -43,6 +45,44 @@ var kustomizationFiles = []string{"kustomization.yaml", "kustomization.yml", "Ku
 // Objects of kinds the snapshot does not model are ignored. Secret values
 // are discarded while parsing and never reach the snapshot.
 func Manifests(dir string) (*snapshot.Snapshot, error) {
+	return ManifestsWith(dir, ManifestOptions{})
+}
+
+// Load restrictor values, as kustomize's --load-restrictor names them in
+// short.
+const (
+	// LoadRootOnly lets a kustomization read files only in or below its
+	// own directory. It is kustomize's default.
+	LoadRootOnly = "rootOnly"
+	// LoadNone lets a kustomization read files anywhere, as
+	// --load-restrictor=LoadRestrictionsNone does.
+	LoadNone = "none"
+)
+
+// ParseLoadRestrictor accepts rootOnly or none, and kustomize's long names
+// LoadRestrictionsRootOnly and LoadRestrictionsNone. "" means rootOnly.
+func ParseLoadRestrictor(v string) (string, error) {
+	switch v {
+	case "", LoadRootOnly, "LoadRestrictionsRootOnly":
+		return LoadRootOnly, nil
+	case LoadNone, "LoadRestrictionsNone":
+		return LoadNone, nil
+	}
+	return "", fmt.Errorf("load restrictor must be rootOnly or none, got %q", v)
+}
+
+// ManifestOptions tune how a kustomization is built.
+type ManifestOptions struct {
+	// LoadRestrictor is LoadRootOnly (the default when empty) or LoadNone.
+	LoadRestrictor string
+	// InspectKeys are inspect.configMapKeys: path.Match patterns on the
+	// ConfigMap keys whose values go into the snapshot's inspected
+	// section. Empty keeps no ConfigMap value at all.
+	InspectKeys []string
+}
+
+// ManifestsWith is Manifests with build options.
+func ManifestsWith(dir string, opts ManifestOptions) (*snapshot.Snapshot, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
@@ -56,27 +96,28 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 		Source:        snapshot.Source{Path: filepath.ToSlash(filepath.Clean(dir))},
 	}
 
-	var docs [][]byte
-	if kfile := findKustomization(dir); kfile != "" {
+	if kfile := KustomizationFile(dir); kfile != "" {
 		overlay, err := readOverlay(dir, kfile)
 		if err != nil {
 			return nil, err
 		}
 		snap.Source.Overlay = overlay
-		if docs, err = buildKustomization(dir); err != nil {
-			return nil, err
-		}
-	} else if docs, err = readPlainDir(dir); err != nil {
+	}
+	docs, err := DocumentsWith(dir, opts)
+	if err != nil {
 		return nil, err
 	}
-
 	b := newBuilder()
+	b.insp = newInspector(opts.InspectKeys)
 	for _, doc := range docs {
 		if err := b.addDocument(doc); err != nil {
 			return nil, err
 		}
 	}
 	snap.Spec = b.spec()
+	if b.insp != nil {
+		snap.Inspected = b.insp.inspect(&snap.Spec)
+	}
 	if snap.Source.Overlay != nil {
 		refs := make([]string, 0, len(b.seen))
 		for r := range b.seen {
@@ -92,7 +133,36 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 	return snap, nil
 }
 
-func findKustomization(dir string) string {
+// Documents returns the objects under dir as JSON documents, one per
+// object, in the order Manifests reads them: the kustomize build output when
+// dir holds a kustomization, otherwise every manifest file. Patch drafting
+// (#18) edits these and rebuilds a spec with Spec.
+func Documents(dir string) ([][]byte, error) {
+	return DocumentsWith(dir, ManifestOptions{})
+}
+
+// DocumentsWith is Documents with build options.
+func DocumentsWith(dir string, opts ManifestOptions) ([][]byte, error) {
+	if KustomizationFile(dir) != "" {
+		return buildKustomization(dir, opts)
+	}
+	return readPlainDir(dir)
+}
+
+// Spec builds the snapshot spec from JSON documents, as Manifests does.
+func Spec(docs [][]byte) (snapshot.Spec, error) {
+	b := newBuilder()
+	for _, doc := range docs {
+		if err := b.addDocument(doc); err != nil {
+			return snapshot.Spec{}, err
+		}
+	}
+	return b.spec(), nil
+}
+
+// KustomizationFile returns the name of the kustomization file in dir, or
+// "" if dir holds none.
+func KustomizationFile(dir string) string {
 	for _, name := range kustomizationFiles {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return name
@@ -127,17 +197,34 @@ func readOverlay(dir, kfile string) (*snapshot.Overlay, error) {
 	}, nil
 }
 
-func buildKustomization(dir string) ([][]byte, error) {
-	k := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
-	resMap, err := k.Run(filesys.MakeFsOnDisk(), dir)
-	if err != nil {
-		return nil, fmt.Errorf("kustomize build %s: %w", dir, err)
-	}
-	out, err := resMap.AsYaml()
+// buildMu serializes kustomize builds. kustomize keeps its OpenAPI schema
+// in package globals that it fills lazily, with no locking, so two builds
+// at once race (go test -race shows it on check --root).
+var buildMu sync.Mutex
+
+func buildKustomization(dir string, opts ManifestOptions) ([][]byte, error) {
+	lr, err := ParseLoadRestrictor(opts.LoadRestrictor)
 	if err != nil {
 		return nil, err
 	}
-	return splitDocuments(out)
+	kopts := krusty.MakeDefaultOptions()
+	if lr == LoadNone {
+		kopts.LoadRestrictions = types.LoadRestrictionsNone
+	}
+	k := krusty.MakeKustomizer(kopts)
+	out, err := func() ([]byte, error) {
+		buildMu.Lock()
+		defer buildMu.Unlock()
+		resMap, err := k.Run(filesys.MakeFsOnDisk(), dir)
+		if err != nil {
+			return nil, fmt.Errorf("kustomize build %s: %w", dir, err)
+		}
+		return resMap.AsYaml()
+	}()
+	if err != nil {
+		return nil, err
+	}
+	return SplitDocuments(out)
 }
 
 // readPlainDir parses every manifest file under dir in lexical order. A
@@ -153,7 +240,7 @@ func readPlainDir(dir string) ([][]byte, error) {
 			if path != dir && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
-			if path != dir && findKustomization(path) != "" {
+			if path != dir && KustomizationFile(path) != "" {
 				return fmt.Errorf("%s contains a kustomization; pass that directory (or an overlay) to analyze it built", path)
 			}
 			return nil
@@ -167,7 +254,7 @@ func readPlainDir(dir string) ([][]byte, error) {
 		if err != nil {
 			return err
 		}
-		fileDocs, err := splitDocuments(data)
+		fileDocs, err := SplitDocuments(data)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -177,9 +264,9 @@ func readPlainDir(dir string) ([][]byte, error) {
 	return docs, err
 }
 
-// splitDocuments splits a multi-document YAML (or a JSON) stream and
+// SplitDocuments splits a multi-document YAML (or a JSON) stream and
 // converts each non-empty document to JSON.
-func splitDocuments(data []byte) ([][]byte, error) {
+func SplitDocuments(data []byte) ([][]byte, error) {
 	r := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
 	var docs [][]byte
 	for {
@@ -205,6 +292,8 @@ func splitDocuments(data []byte) ([][]byte, error) {
 type builder struct {
 	s    snapshot.Spec
 	seen map[string]bool
+	// insp is nil unless ConfigMap keys are inspected.
+	insp *inspector
 }
 
 func newBuilder() *builder { return &builder{seen: map[string]bool{}} }
@@ -270,6 +359,15 @@ func (b *builder) add(tm metav1.TypeMeta, doc []byte) error {
 		var o configMapKeys
 		return decodeInto(doc, &o, func() error {
 			c := configRef(o.ObjectMeta, "", o.keys())
+			if b.insp != nil {
+				// ADR-0003 rule 3, applied after decoding: only with
+				// inspect keys configured are values read at all.
+				var v configMapValues
+				if err := json.Unmarshal(doc, &v); err != nil {
+					return err
+				}
+				b.insp.add(c.Namespace, c.Name, v.Data)
+			}
 			return b.addObject("ConfigMap", c.Namespace, c.Name, func() { b.s.ConfigMaps = append(b.s.ConfigMaps, c) })
 		})
 	case group == "" && tm.Kind == "Secret":

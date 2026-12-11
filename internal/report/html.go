@@ -66,6 +66,13 @@ type htmlFinding struct {
 	Resource  string
 	Namespace string
 	Evidence  []htmlEvidence
+	Diff      []htmlDiffLine
+}
+
+// htmlDiffLine is one line of a patch diff and its class: add, del, hunk,
+// file or "" for context.
+type htmlDiffLine struct {
+	Class, Text string
 }
 
 type htmlEvidence struct {
@@ -113,6 +120,11 @@ func (r *Report) htmlView() htmlView {
 			Resource:  f.Resource.String(),
 			Namespace: namespaceKey(f.Resource.Namespace),
 		}
+		if f.Patch != nil {
+			for _, line := range strings.Split(strings.TrimSuffix(f.Patch.Diff, "\n"), "\n") {
+				hf.Diff = append(hf.Diff, htmlDiffLine{Class: diffClass(line), Text: line})
+			}
+		}
 		for _, k := range slices.Sorted(maps.Keys(f.Evidence)) {
 			hf.Evidence = append(hf.Evidence, htmlEvidence{Key: k, Value: f.Evidence[k]})
 		}
@@ -151,6 +163,20 @@ func (r *Report) htmlView() htmlView {
 		}
 	}
 	return v
+}
+
+func diffClass(line string) string {
+	switch {
+	case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+		return "file"
+	case strings.HasPrefix(line, "+"):
+		return "add"
+	case strings.HasPrefix(line, "-"):
+		return "del"
+	case strings.HasPrefix(line, "@@"):
+		return "hunk"
+	}
+	return ""
 }
 
 // namespaceKey is the filter value for a namespace: "-" for a
