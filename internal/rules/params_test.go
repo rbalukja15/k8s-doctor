@@ -162,3 +162,14 @@ func TestParamFields(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// nilParamsRule returns no params struct at all.
+type nilParamsRule struct{ nameRule }
+
+func (nilParamsRule) Params() any { return nil }
+
+func TestParamFieldsNilParams(t *testing.T) {
+	if got := rules.ParamFields(nilParamsRule{newNameRule()}); got != nil {
+		t.Errorf("ParamFields = %v, want nil", got)
+	}
+}

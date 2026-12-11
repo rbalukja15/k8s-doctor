@@ -43,6 +43,9 @@ type ParamField struct {
 // json names and `doc` struct tags, in declaration order.
 func ParamFields(r ParamRule) []ParamField {
 	t := reflect.TypeOf(r.Params())
+	if t == nil {
+		return nil
+	}
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
