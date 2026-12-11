@@ -34,7 +34,7 @@ type boundedClient struct {
 	release   <-chan struct{}
 }
 
-func (c *boundedClient) Explain(ctx context.Context, _ llm.Prompt) (string, error) {
+func (c *boundedClient) Explain(ctx context.Context, p llm.Prompt) (string, error) {
 	active := c.active.Add(1)
 	defer c.active.Add(-1)
 	c.calls.Add(1)
@@ -46,7 +46,7 @@ func (c *boundedClient) Explain(ctx context.Context, _ llm.Prompt) (string, erro
 	c.started <- struct{}{}
 	select {
 	case <-c.release:
-		return "explanation", nil
+		return `{"finding_id":"` + p.Finding.ID + `","explanation":"explanation"}`, nil
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}

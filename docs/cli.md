@@ -71,8 +71,22 @@ credential redaction, include explicit instructions to treat cluster data as
 untrusted, and cap context at 32 KiB. When a workload exceeds the context
 budget, labels and selectors are trimmed first to preserve container, probe
 and resource context where possible.
-Provider errors fall back to the rule description and produce a warning on
-stderr. `input.llm` is true only when at least one generated explanation is
+The provider must answer each finding with one JSON object,
+`{"finding_id": "...", "explanation": "..."}`, and every answer goes through a
+mechanical faithfulness check before it reaches the report. The check rejects
+an answer that is not that object, whose `finding_id` is not the finding it
+was asked about, or that names a namespaced object from the snapshot that
+was not in the prompt (a neighboring Deployment, a Secret whose name was
+redacted). Namespace names are not checked, since "default" is also an
+ordinary word. A name counts as shown when it appears anywhere in the
+prompt text, so a neighbor named `redis` passes when the workload runs a
+`redis` image. The check catches mix-ups with other objects in the
+snapshot. It does not catch a name the model invents or a claim that is
+simply wrong, so a high pass rate is not a hallucination rate. Names are matched as whole,
+case-sensitive words, so an object named like an ordinary word can cause a
+sound answer to be rejected, which costs only the generated text.
+Provider errors and rejected answers fall back to the rule description and
+produce a warning on stderr. `input.llm` is true only when at least one generated explanation is
 included in the report. The default configuration is offline.
 
 ## Drift

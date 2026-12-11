@@ -225,8 +225,7 @@ func explainFindings(ctx context.Context, provider llm.Client, findings []rules.
 					results <- explanationResult{id: finding.ID, err: fmt.Errorf("rule %q is not registered", finding.RuleID)}
 					continue
 				}
-				prompt := llm.BuildPrompt(finding, rule.Description(), snap)
-				text, err := provider.Explain(ctx, prompt)
+				text, err := llm.ExplainFinding(ctx, provider, finding, rule.Description(), snap)
 				results <- explanationResult{id: finding.ID, text: text, err: err}
 			}
 		}()
