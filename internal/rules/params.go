@@ -91,8 +91,13 @@ func typeName(t reflect.Type) string {
 }
 
 // configure sets a rule up with its raw params. raw is JSON, as the config
-// loader converts YAML to JSON; empty raw means no params were given.
-func configure(rule Rule, raw []byte) (Rule, error) {
+// loader converts YAML to JSON; empty raw or null (a bare "params:") means
+// no params were given. A panic in the rule's own code is an error that
+// names it, as in the engine's evaluate, so one rule cannot stop the run.
+func configure(rule Rule, raw []byte) (configured Rule, err error) {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		raw = nil
+	}
 	pr, ok := rule.(ParamRule)
 	if !ok {
 		if len(raw) > 0 {
@@ -100,8 +105,13 @@ func configure(rule Rule, raw []byte) (Rule, error) {
 		}
 		return rule, nil
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			configured, err = nil, fmt.Errorf("params: rule failed: %v", r)
+		}
+	}()
 	var p any
-	if len(raw) > 0 && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	if len(raw) > 0 {
 		p = pr.Params()
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
@@ -109,12 +119,12 @@ func configure(rule Rule, raw []byte) (Rule, error) {
 			return nil, fmt.Errorf("params: %w", paramsError(err))
 		}
 	}
-	configured, err := pr.WithParams(p)
+	configured, err = pr.WithParams(p)
 	if err != nil {
 		return nil, err
 	}
-	if configured.ID() != rule.ID() {
-		return nil, fmt.Errorf("configured rule has id %q", configured.ID())
+	if configured == nil || configured.ID() != rule.ID() {
+		return nil, errors.New("configured rule has a different id")
 	}
 	return configured, nil
 }

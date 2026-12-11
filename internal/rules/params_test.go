@@ -47,6 +47,19 @@ func (r nameRule) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 	return out
 }
 
+// oddRule misbehaves in WithParams as told.
+type oddRule struct {
+	nameRule
+	panics bool
+}
+
+func (r oddRule) WithParams(any) (rules.Rule, error) {
+	if r.panics {
+		panic("boom")
+	}
+	return fakeRule{id: "other-id", sev: rules.SeverityLow, modes: rules.AllModes}, nil
+}
+
 func newNameRule() nameRule {
 	return nameRule{fakeRule: fakeRule{id: "name-flagged", sev: rules.SeverityLow, modes: rules.AllModes}}
 }
@@ -91,6 +104,17 @@ func TestUnknownParamKeyFails(t *testing.T) {
 			"rules:\n  plain:\n    params:\n      names: [b]\n",
 			[]string{`rule "plain"`, "takes no params"},
 		},
+	}
+	// Bad rule code is an error that names the rule, not a crash.
+	for name, rule := range map[string]oddRule{"panic": {newNameRule(), true}, "other id": {newNameRule(), false}} {
+		if _, err := rules.NewEngine(rules.NewRegistry().MustRegister(rule), parse(t, "rules:\n  name-flagged:\n    params: {names: [b]}\n")); err == nil || !strings.Contains(err.Error(), `rule "name-flagged"`) {
+			t.Errorf("%s: error %v", name, err)
+		}
+	}
+	// A bare "params:" on a rule that takes none is no params at all.
+	reg := rules.NewRegistry().MustRegister(fakeRule{id: "plain", sev: rules.SeverityLow, modes: rules.AllModes})
+	if _, err := rules.NewEngine(reg, parse(t, "rules:\n  plain:\n    params:\n")); err != nil {
+		t.Errorf("bare params: %v", err)
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
