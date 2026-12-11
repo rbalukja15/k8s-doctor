@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
@@ -31,12 +32,24 @@ func main() {
 	strict := flag.Bool("strict", false, "exit 1 if any finding is missing or unexpected")
 	withLLM := flag.Bool("llm", false, "also explain every finding with the configured LLM and report the faithfulness pass rate")
 	configPath := flag.String("config", "", "config file with the llm block (default: .k8s-doctor.yaml when present)")
+	updateDocs := flag.String("update-docs", "", "comma-separated Markdown files whose generated results section to rewrite (make eval-docs)")
 	flag.Parse()
 
 	reg := checks.Registry()
 	rep, err := eval.Run(*root, reg)
 	if err != nil {
 		fail(err)
+	}
+	if *updateDocs != "" {
+		var b strings.Builder
+		if err := rep.WriteMarkdown(&b); err != nil {
+			fail(err)
+		}
+		for _, path := range strings.Split(*updateDocs, ",") {
+			if err := eval.UpdateDoc(path, b.String()); err != nil {
+				fail(err)
+			}
+		}
 	}
 	var faith *eval.Faithfulness
 	if *withLLM {
