@@ -267,6 +267,7 @@ func changedFiles(o *checkOptions, env Env) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		top = strings.TrimSpace(top)
 		// -z keeps unusual names unquoted; --no-renames lists a moved
 		// file's old path too, which is what a kustomization still names.
 		names, err := git(o.root, "diff", "--name-only", "-z", "--no-renames", o.diffBase+"...HEAD")
@@ -282,7 +283,8 @@ func changedFiles(o *checkOptions, env Env) ([]string, error) {
 	return out, nil
 }
 
-// git runs a read-only git command in dir and returns its trimmed output.
+// git runs a read-only git command in dir and returns its output as is,
+// so a NUL-separated name that starts or ends with a space survives.
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	var stderr bytes.Buffer
@@ -291,16 +293,13 @@ func git(dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return string(out), nil
 }
 
 // relToRoot returns a changed path relative to the root, and false when it
 // is outside the root.
 func relToRoot(root, p string) (string, bool) {
-	absRoot, err1 := filepath.Abs(root)
-	absP, err2 := filepath.Abs(p)
-	if err1 != nil || err2 != nil {
-		return "", false
-	}
-	return targets.RelTo(absRoot, absP)
+	// Canon resolves symlinks on both sides, as Select does: git's top
+	// level is already resolved, a root given through a symlink is not.
+	return targets.RelTo(targets.Canon(root), targets.Canon(p))
 }

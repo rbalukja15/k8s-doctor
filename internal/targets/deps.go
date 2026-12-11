@@ -88,7 +88,7 @@ func Deps(root string, t Target) (DepSet, error) {
 
 // addDir adds a kustomization's files, or every file of a plain directory.
 func addDir(dir string, deps *DepSet, seen map[string]bool) error {
-	dir = canon(dir)
+	dir = Canon(dir)
 	if seen[dir] {
 		return nil
 	}
@@ -99,7 +99,7 @@ func addDir(dir string, deps *DepSet, seen map[string]bool) error {
 		return nil
 	}
 	path := filepath.Join(dir, kfile)
-	deps.files[canon(path)] = true
+	deps.files[Canon(path)] = true
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -156,7 +156,7 @@ func addDir(dir string, deps *DepSet, seen map[string]bool) error {
 		// A missing path is still a dependency: deleting it is a change
 		// that breaks the build. It may have been a directory, whose
 		// deleted files are the changed paths.
-		c := canon(p)
+		c := Canon(p)
 		deps.files[c] = true
 		if _, err := os.Lstat(p); err != nil {
 			deps.dirs = append(deps.dirs, c)
@@ -165,9 +165,9 @@ func addDir(dir string, deps *DepSet, seen map[string]bool) error {
 	return nil
 }
 
-// canon returns an absolute path with symlinks resolved as far as the path
+// Canon returns an absolute path with symlinks resolved as far as the path
 // exists, so a deleted file still compares equal to its old location.
-func canon(p string) string {
+func Canon(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return filepath.Clean(p)
@@ -197,9 +197,9 @@ type Selection struct {
 func Select(root string, ts []Target, changed []string) []Selection {
 	changedSet := map[string]string{}
 	for _, c := range changed {
-		changedSet[canon(c)] = c
+		changedSet[Canon(c)] = c
 	}
-	rootCanon := canon(root)
+	rootCanon := Canon(root)
 	rel := func(abs, given string) string {
 		if r, ok := RelTo(rootCanon, abs); ok {
 			return r
@@ -210,7 +210,7 @@ func Select(root string, ts []Target, changed []string) []Selection {
 	for _, t := range ts {
 		var because []string
 		for _, f := range t.ApplicationFiles {
-			abs := canon(filepath.Join(root, filepath.FromSlash(f)))
+			abs := Canon(filepath.Join(root, filepath.FromSlash(f)))
 			if given, ok := changedSet[abs]; ok {
 				because = append(because, rel(abs, given))
 			}

@@ -430,6 +430,19 @@ func TestDiffBase(t *testing.T) {
 	if len(r.Targets) != 1 || r.Targets[0].Path != "web/tenant/globex" || r.Input.DiffBase != "main" {
 		t.Errorf("report %+v", r)
 	}
+	// A root given through a symlink still lists its changed files:
+	// git's top level has symlinks resolved, the root does not.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err == nil {
+		code, out, errOut = run("check", "--root", link, "--diff-base", "main", "--format", "json")
+		r = report.MultiReport{}
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatalf("code %d, stderr %q: %v", code, errOut, err)
+		}
+		if !slices.Equal(r.Input.Changed, []string{"web/tenant/globex/kustomization.yaml"}) {
+			t.Errorf("symlinked root: changed %v", r.Input.Changed)
+		}
+	}
 	if code, _, errOut := run("check", "--root", root, "--diff-base", "no-such-ref"); code != cli.ExitError || !strings.Contains(errOut, "git diff") {
 		t.Errorf("bad ref: code %d, %q", code, errOut)
 	}
