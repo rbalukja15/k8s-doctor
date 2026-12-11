@@ -92,3 +92,17 @@ func TestInternalHTTPSParams(t *testing.T) {
 		t.Errorf("not normalized: %+v", g)
 	}
 }
+
+func TestUpstreamParamPatterns(t *testing.T) {
+	if _, err := newUpstreamServiceMissing().(upstreamServiceMissing).WithParams(&upstreamSources{URLKeys: []string{"[*_URL"}}); err == nil {
+		t.Error("bad urlKeys pattern accepted")
+	}
+	if _, err := newUpstreamUnverified().(upstreamUnverified).WithParams(&upstreamSources{APISIXKeys: []string{"["}}); err == nil {
+		t.Error("bad apisixKeys pattern accepted")
+	}
+	if _, err := newGatewayInternalHTTPS().(gatewayInternalHTTPS).WithParams(&internalHTTPSParams{
+		InClusterHosts: []inClusterHost{{Host: "a.example.com", Service: "a.b"}}, URLKeys: []string{"["},
+	}); err == nil {
+		t.Error("bad pattern accepted by gateway-internal-https")
+	}
+}

@@ -1,7 +1,7 @@
 # Every in-cluster spelling of existing Services; a two-label public host
 # (example.com is not a namespace); an external host; a value that is not
 # a URL; one filled from a Secret, which is never guessed; and localhost
-# and loopback sidecar addresses.
+# and loopback sidecar addresses; and a non-HTTP backing service URL.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: gateway, namespace: shop}
@@ -15,6 +15,7 @@ data:
   NOT_A_URL: catalgo
   DB_URL: ${DB_URL}
   SIDECAR_URL: http://localhost:9000
+  REDIS_URL: redis://cache:6379
   LOOPBACK_URL: http://[::1]:9001
 ---
 apiVersion: apps/v1
