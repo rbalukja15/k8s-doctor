@@ -88,6 +88,7 @@ func TestNoSecretValues(t *testing.T) {
 		"widget-userinfo-leak-value", "widget-query-leak-value",
 		"argo-repo-leak-value", "argo-values-leak-value", "argo-param-leak-value",
 		"ingress-auth-url-leak-value", "ingress-annotation-token-leak-value",
+		"widget-passphrase-leak-value", "widget-sshkey-leak-value", "widget-namekey-leak-value",
 	}
 	for _, dir := range []string{"testdata/plain", "testdata/kustomize/overlays/prod", crossModeDir, "testdata/objects"} {
 		out := string(marshal(t, collect(t, dir)))

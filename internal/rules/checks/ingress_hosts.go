@@ -17,39 +17,6 @@ import (
 // IP allowlist.
 const ipRestrictionPlugin = "ip-restriction"
 
-// kongPluginLookup resolves a plugin name the way Kong does for an
-// Ingress: a KongPlugin in the Ingress's namespace first, then a
-// KongClusterPlugin.
-func kongPluginLookup(s *snapshot.Snapshot) func(namespace, name string) *snapshot.KongPlugin {
-	namespaced := map[string]*snapshot.KongPlugin{}
-	cluster := map[string]*snapshot.KongPlugin{}
-	for i := range s.Spec.KongPlugins {
-		k := &s.Spec.KongPlugins[i]
-		if k.Kind == snapshot.KindKongClusterPlugin {
-			cluster[k.Name] = k
-		} else {
-			namespaced[k.Namespace+"/"+k.Name] = k
-		}
-	}
-	return func(namespace, name string) *snapshot.KongPlugin {
-		if k := namespaced[namespace+"/"+name]; k != nil {
-			return k
-		}
-		return cluster[name]
-	}
-}
-
-// pluginNames splits the konghq.com/plugins annotation.
-func pluginNames(ing *snapshot.Ingress) []string {
-	var out []string
-	for _, name := range strings.Split(ing.Annotations[annotationKongPlugins], ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
 // ingressHosts returns the Ingress's rule hosts, lowercased, deduplicated,
 // in order of first appearance.
 func ingressHosts(ing *snapshot.Ingress) []string {

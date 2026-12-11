@@ -176,10 +176,7 @@
         "name": "gadget",
         "namespace": "shop",
         "spec": {
-          "auth": {
-            "apiKey": "[REDACTED]",
-            "password": "[REDACTED]"
-          },
+          "auth": "[REDACTED]",
           "callback": "https://[REDACTED]@hooks.example.com/x?token=[REDACTED]\u0026mode=ok",
           "envVars": {
             "DB_PASS": "[REDACTED]"
@@ -189,8 +186,11 @@
               "name": "DB_PASS"
             }
           ],
+          "passphrase": "[REDACTED]",
+          "passwordName": "[REDACTED]",
           "replicas": 2,
           "secretName": "gadget-tls",
+          "sshKey": "[REDACTED]",
           "template": {
             "spec": {
               "containers": [
@@ -214,6 +214,28 @@
         "kind": "Widget",
         "name": "no-spec",
         "namespace": "shop"
+      },
+      {
+        "apiVersion": "gateway.networking.k8s.io/v1",
+        "kind": "HTTPRoute",
+        "name": "shop",
+        "namespace": "shop",
+        "spec": {
+          "rules": [
+            {
+              "matches": [
+                {
+                  "headers": [
+                    {
+                      "name": "x-tenant",
+                      "value": "acme"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
       },
       {
         "apiVersion": "rbac.authorization.k8s.io/v1",
