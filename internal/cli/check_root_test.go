@@ -263,7 +263,7 @@ func TestCausedBy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Targets) != 1 || r.Targets[0].Status != report.TargetBuildFailed || r.Targets[0].CausedBy != "web/tenant/broken" || !strings.Contains(r.Targets[0].Error, "missing.yaml") {
+	if len(r.Targets) != 1 || r.Targets[0].Status != report.TargetBuildFailed || r.Targets[0].CausedBy != "web/tenant/broken" || !strings.Contains(r.Targets[0].CauseError, "missing.yaml") || r.Targets[0].Error == "" {
 		t.Errorf("targets %+v", r.Targets)
 	}
 	_, out, _ = run("check", "--root", root, "--targets", "web/all", "--color", "never")

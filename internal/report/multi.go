@@ -76,8 +76,10 @@ type TargetResult struct {
 	// target was skipped.
 	Error string `json:"error,omitempty"`
 	// CausedBy names the deepest failing kustomization when a target fails
-	// because of one it includes (#40).
-	CausedBy string `json:"causedBy,omitempty"`
+	// because of one it includes (#40), and CauseError is that
+	// kustomization's own build error. Error keeps the target's.
+	CausedBy   string `json:"causedBy,omitempty"`
+	CauseError string `json:"causeError,omitempty"`
 	// NotRun are rules that did not run on this target although they ran
 	// for the run as a whole: a rule that failed on its objects.
 	NotRun   []RuleNotRun `json:"notRun,omitempty"`
@@ -239,11 +241,10 @@ func (t *textWriter) targetLine(tr TargetResult) string {
 		}
 		return line
 	case TargetBuildFailed:
-		line := oneLine(buildError(tr.Error), maxErrorLine)
 		if tr.CausedBy != "" {
-			line = "caused by " + tr.CausedBy + ": " + line
+			return "caused by " + tr.CausedBy + ": " + oneLine(buildError(tr.CauseError), maxErrorLine)
 		}
-		return line
+		return oneLine(buildError(tr.Error), maxErrorLine)
 	}
 	return tr.Error
 }
