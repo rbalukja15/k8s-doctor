@@ -7,6 +7,7 @@ package apisix
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -15,8 +16,32 @@ import (
 
 // Config is the part of apisix.yaml the rules read.
 type Config struct {
-	Routes    []Route    `json:"routes"`
-	Upstreams []Upstream `json:"upstreams"`
+	Routes        []Route        `json:"routes"`
+	Upstreams     []Upstream     `json:"upstreams"`
+	PluginConfigs []PluginConfig `json:"plugin_configs"`
+}
+
+// PluginConfig is a reusable set of plugins a route takes through
+// plugin_config_id.
+type PluginConfig struct {
+	ID      string                     `json:"id"`
+	Plugins map[string]json.RawMessage `json:"plugins"`
+}
+
+// Plugins returns the plugins that apply to the route: those of its
+// plugin_config, overridden by its own. Plugins a route gets from a
+// service (service_id) are not followed.
+func (c *Config) Plugins(r *Route) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	if r.PluginConfigID != "" {
+		for _, pc := range c.PluginConfigs {
+			if pc.ID == r.PluginConfigID {
+				maps.Copy(out, pc.Plugins)
+			}
+		}
+	}
+	maps.Copy(out, r.Plugins)
+	return out
 }
 
 // Route is one route.
@@ -29,6 +54,8 @@ type Route struct {
 	Plugins    map[string]json.RawMessage `json:"plugins"`
 	Upstream   *Upstream                  `json:"upstream"`
 	UpstreamID string                     `json:"upstream_id"`
+	// PluginConfigID names a plugin_configs entry whose plugins apply.
+	PluginConfigID string `json:"plugin_config_id"`
 }
 
 // Upstream is an upstream, inline on a route or listed by ID.

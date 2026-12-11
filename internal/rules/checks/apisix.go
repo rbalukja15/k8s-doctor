@@ -3,6 +3,7 @@ package checks
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -15,14 +16,15 @@ import (
 // mutationMethods are the HTTP methods that change state.
 var mutationMethods = []string{"POST", "PUT", "PATCH", "DELETE"}
 
-// apisixConfigs parses every inspected value whose key matches one of the
-// patterns. A value that does not parse is returned with its error.
+// apisixSource is one inspected apisix.yaml, parsed or with its error.
 type apisixSource struct {
 	value  *snapshot.InspectedValue
 	config *apisix.Config
 	err    error
 }
 
+// apisixConfigs parses every inspected value whose key matches one of the
+// patterns. A value that does not parse is returned with its error.
 func apisixConfigs(s *snapshot.Snapshot, keys []string) []apisixSource {
 	var out []apisixSource
 	for i := range s.Inspected {
@@ -65,7 +67,9 @@ func newMutationRouteUnscoped() rules.Rule {
 		description: "An APISIX route (from an inspected apisix.yaml ConfigMap key) accepts POST, PUT, PATCH or DELETE, " +
 			"explicitly or by listing no methods, and uses the configured authorization plugin, but no permission names " +
 			"a scope for that method: permissions scoped only to #GET let anyone with read access write. A permission " +
-			"without a scope covers every method. An apisix.yaml that does not parse is reported too. Needs params, and " +
+			"without a scope covers every method. Plugins from the route's plugin_config_id count; plugins from a service_id " +
+			"are not followed, and a plugin config with no permissions list (lazy_load_paths) is not judged. An apisix.yaml " +
+			"that does not parse is reported too. Needs params, and " +
 			"the ConfigMap key must be listed in inspect.configMapKeys.",
 	}}
 }
@@ -88,6 +92,11 @@ func (r mutationRouteUnscoped) WithParams(p any) (rules.Rule, error) {
 	}
 	if len(params.ConfigKeys) == 0 {
 		params.ConfigKeys = []string{"apisix.yaml"}
+	}
+	for i, k := range params.ConfigKeys {
+		if _, err := path.Match(k, ""); err != nil {
+			return nil, fmt.Errorf("params: configKeys[%d]: bad pattern %q", i, k)
+		}
 	}
 	r.params = &params
 	return r, nil
@@ -112,11 +121,18 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 		}
 		for i := range src.config.Routes {
 			route := &src.config.Routes[i]
-			raw, ok := route.Plugins[r.params.AuthzPlugin]
+			raw, ok := src.config.Plugins(route)[r.params.AuthzPlugin]
 			if !ok {
 				continue
 			}
-			missing := r.uncovered(route, raw)
+			perms, ok := permissions(raw, r.params.PermissionsField)
+			if !ok {
+				// No permissions list: the plugin decides some other way
+				// (authz-keycloak's lazy_load_paths, for one), which this
+				// rule cannot judge.
+				continue
+			}
+			missing := r.uncovered(route, perms)
 			if len(missing) == 0 {
 				continue
 			}
@@ -127,7 +143,7 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 					strings.Join(missing, ", ") + " but " + r.params.AuthzPlugin + " grants no permission for it",
 				Evidence: map[string]string{
 					"route": route.Key(), "uris": strings.Join(route.Paths(), ","),
-					"methods": strings.Join(missing, ","), "permissions": strings.Join(permissions(raw, r.params.PermissionsField), ","),
+					"methods": strings.Join(missing, ","), "permissions": strings.Join(perms, ","),
 				},
 			})
 		}
@@ -137,7 +153,7 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 
 // uncovered returns the mutation methods the route accepts that no
 // permission scope covers.
-func (r mutationRouteUnscoped) uncovered(route *apisix.Route, raw json.RawMessage) []string {
+func (r mutationRouteUnscoped) uncovered(route *apisix.Route, perms []string) []string {
 	accepted := mutationMethods
 	if len(route.Methods) > 0 {
 		accepted = nil
@@ -147,7 +163,6 @@ func (r mutationRouteUnscoped) uncovered(route *apisix.Route, raw json.RawMessag
 			}
 		}
 	}
-	perms := permissions(raw, r.params.PermissionsField)
 	var missing []string
 	for _, m := range accepted {
 		covered := slices.ContainsFunc(perms, func(p string) bool {
@@ -161,13 +176,16 @@ func (r mutationRouteUnscoped) uncovered(route *apisix.Route, raw json.RawMessag
 	return missing
 }
 
-// permissions reads a list of strings from the plugin config field.
-func permissions(raw json.RawMessage, field string) []string {
+// permissions reads the list of strings in the plugin config field, and
+// false when the field is absent or not such a list.
+func permissions(raw json.RawMessage, field string) ([]string, bool) {
 	var cfg map[string]json.RawMessage
 	if json.Unmarshal(raw, &cfg) != nil {
-		return nil
+		return nil, false
 	}
 	var out []string
-	_ = json.Unmarshal(cfg[field], &out)
-	return out
+	if f, ok := cfg[field]; !ok || json.Unmarshal(f, &out) != nil {
+		return nil, false
+	}
+	return out, true
 }

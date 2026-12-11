@@ -44,3 +44,18 @@ upstreams:
 		t.Error("broken YAML parsed")
 	}
 }
+
+func TestPluginConfig(t *testing.T) {
+	c, err := apisix.Parse(`routes:
+  - {id: r, uri: /r, plugin_config_id: pc, plugins: {cors: {origins: "a"}}}
+plugin_configs:
+  - {id: pc, plugins: {cors: {origins: "b"}, authz-keycloak: {permissions: ["x#GET"]}}}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Plugins(&c.Routes[0])
+	if len(p) != 2 || string(p["cors"]) != `{"origins":"a"}` {
+		t.Errorf("plugins %v", p)
+	}
+}

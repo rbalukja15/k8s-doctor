@@ -71,8 +71,12 @@ const (
 	// UnresolvedSecret: the variable comes from a Secret or SealedSecret,
 	// whose values are never read.
 	UnresolvedSecret = "secret"
-	// UnresolvedUnknown: no source with a readable value was found.
+	// UnresolvedUnknown: no source with a readable value was found, or the
+	// containers that use the ConfigMap disagree on the source.
 	UnresolvedUnknown = "unknown"
+	// UnresolvedNotInspected: the value is in a ConfigMap key that
+	// inspect.configMapKeys does not name, so it is not copied out.
+	UnresolvedNotInspected = "not-inspected"
 )
 
 // Placeholder is a ${VAR} in an inspected value. Exactly one of Value and

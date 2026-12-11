@@ -1,4 +1,4 @@
-description: "A POST route with only a #GET scope, a route with no methods covering only GET and POST, and an apisix.yaml that does not parse."
+description: "A POST route with only a #GET scope, a route with no methods covering only GET and POST, a DELETE route whose #GET-only permissions come from a plugin_config, and an apisix.yaml that does not parse."
 kind: positive
 rules:
   - apisix-mutation-route-unscoped
@@ -9,6 +9,9 @@ findings:
   - rule: apisix-mutation-route-unscoped
     resource: ConfigMap/gw/gateway
     field: data[apisix.yaml].routes[id=orders-any].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[id=orders-shared].plugins.authz-keycloak.permissions
   - rule: apisix-mutation-route-unscoped
     resource: ConfigMap/gw/broken
     field: data[apisix.yaml]
