@@ -1,6 +1,6 @@
 # ADR-0003: Generic objects and opt-in config values in the snapshot
 
-- **Status:** Proposed (accepted when merged)
+- **Status:** Accepted (by merging this ADR)
 - **Date:** 2026-12-11
 - **Issue:** #42. Implemented by #43 (models and generic objects) and #44 (inspected config). Amends [ADR-0002](0002-collector-and-snapshot.md).
 
@@ -43,18 +43,20 @@ Every other object a build renders, or a cluster collector lists (below), is kep
 
 ### Sanitizing rules
 
-These apply to every object, typed or generic, in both modes, before anything is stored. Rules 1 to 3 apply while decoding, so those values are never held as Go strings (as ADR-0002 already does for Secrets); the others need the value read once to decide, and drop it before the object is kept:
+These apply to every object, typed or generic, in both modes, before anything is stored. Rules 1 to 3 apply while decoding, so those values are never held as Go strings (as ADR-0002 already does for Secrets). The one exception is an inspected ConfigMap key (below), which has to be read as a value: for ConfigMaps with inspected keys, rule 3 is applied after decoding, to every other key. The other rules need the value read once to decide, and drop it before the object is kept:
 
 1. Secret `data` and `stringData` are never kept. Key names stay, in manifest mode only, as today.
 2. SealedSecret `spec.encryptedData` values are never kept, only their key names. `spec.template.data`, which may hold plain values, is never kept. Nothing is ever decrypted.
 3. ConfigMap `data` and `binaryData` values are never kept, except inspected keys (below).
-4. Environment variable literal values (`env[].value`) are dropped wherever a pod template appears, typed or generic, as today.
-5. On every object, the annotation `kubectl.kubernetes.io/last-applied-configuration` and `metadata.managedFields` are dropped.
-6. In a generic object's `spec`, any string value whose map key contains, ignoring case and `_`/`-`, one of `apikey`, `token`, `password`, `secret`, `authorization`, `credential` or `privatekey` is replaced with `[REDACTED]`, unless the key ends in `name` (`secretName` names an object, it is not one). This is the key list the LLM layer already redacts on, plus the last two.
+4. Environment variable literal values are dropped wherever they appear, typed or generic. In a generic spec that means: any list entry with both `name` and `value` loses `value` (which also covers Helm `parameters`), and an env-like key (`env`, `extraEnv`, `envVars`, `environment`) holding a map keeps its keys with `[REDACTED]` values.
+5. On every object, the annotation `kubectl.kubernetes.io/last-applied-configuration` and `metadata.managedFields` are dropped. Other annotation values are redacted when the part of the key after its `/` matches rule 6, and scrubbed as in rule 9.
+6. In a generic object's `spec`, the value of any map key that contains, ignoring case and `_`/`-`, one of `apikey`, `token`, `password`, `passwd`, `secret`, `authorization`, `bearer`, `credential`, `accesskey` or `privatekey` is replaced with `[REDACTED]`, whatever its type (a string, a list, a map), without looking inside it. A key that ends in `name` is kept (`secretName` names an object, it is not one). This is the key list the LLM layer already redacts on, plus `passwd`, `bearer`, `credential`, `accesskey` and `privatekey`. Helm `values` and `valuesObject` blobs under a `helm` key are redacted whole.
 7. A few kinds are known to hold credentials in `spec` and are kept as metadata only: `KongCredential` (`configuration.konghq.com`), and any kind listed under `snapshot.metadataOnlyKinds` in the config.
 8. A generic object larger than 64 KiB after these rules is kept as metadata only, with a note, so one large CRD cannot bloat the snapshot.
+9. Every kept string that holds a URL loses its userinfo (`https://user:pass@host` becomes `https://[REDACTED]@host`) and the values of query parameters whose names match rule 6 (`?token=x`). This covers Argo CD `repoURL`s and webhook URLs in specs and annotations.
+10. Status text kept in cluster mode (Certificate, CertificateRequest, Order, Challenge and Application messages, below) is free text written by other controllers and often quotes URLs and server responses. It is scrubbed as in rule 9 and cut to 512 characters before it is stored.
 
-A leak test plants a value in each of these places (Secret data, SealedSecret ciphertext and template data, a ConfigMap key not inspected, an env literal, last-applied-configuration, a `password` field in a CRD, a KongCredential) and checks that none appears in the snapshot JSON, any report format, or an LLM prompt.
+A leak test plants a value in each of these places (Secret data, SealedSecret ciphertext and template data, a ConfigMap key not inspected, an env literal under `env` and under other names, last-applied-configuration, a `password` field in a CRD as a string, a list and a map, Helm values and parameters, URL userinfo and query tokens in a spec and an annotation, a KongCredential, and in cluster mode a status message) and checks that none appears in the snapshot JSON, any report format, or an LLM prompt.
 
 ### Inspected config
 
@@ -62,8 +64,12 @@ ConfigMap values are kept only for keys the user names:
 
 ```yaml
 inspect:
-  configMapKeys: ["apisix.yaml", "*_SERVICE_URL"]
+  configMapKeys: ["apisix.yaml", "*_SERVICE_URL"]   # both modes: which keys keep their values
+  configMaps:                                        # cluster mode only: which ConfigMaps to read
+    - {namespace: gateway, name: apisix-config}
 ```
+
+In manifest mode every rendered ConfigMap is already in hand, so `configMapKeys` applies to all of them and `configMaps` is ignored. In cluster mode values can only come from the ConfigMaps listed in `configMaps`; a key pattern that would match in an unlisted ConfigMap matches nothing there, and the run says so once. The cross-mode test lists the same ConfigMaps in both modes.
 
 Matching values go into a separate top-level `inspected` section of the snapshot, one entry per ConfigMap key with namespace, ConfigMap name, key and value, and the section is marked sensitive. Rules read values only from there. Reports never print an inspected value whole: at most the key and the first 60 characters. The LLM layer replaces every inspected value with `[INSPECTED]` before a prompt is built. With no `inspect` config, the snapshot holds no ConfigMap value at all, and the existing leak test keeps passing unchanged. `${VAR}` placeholder resolution and its `unresolved: secret` marker are #44's to specify.
 
@@ -73,7 +79,7 @@ Matching values go into a separate top-level `inspected` section of the snapshot
 - The read-only ClusterRole gains `list` on exactly the typed kinds above: `networking.k8s.io` ingresses and networkpolicies, `bitnami.com` sealedsecrets, `configuration.konghq.com` kongplugins and kongclusterplugins, `cert-manager.io` certificates, certificaterequests, issuers and clusterissuers, `acme.cert-manager.io` orders and challenges, `argoproj.io` applications. Still no `watch`, no write verb, and no `get` on Secrets. The RBAC sync test covers the new rows.
 - SealedSecrets are listed with the full object (there is no metadata-only way to read key names), so the collector decodes `encryptedData` into a type that discards values, as ADR-0002 does for Secret data.
 - Generic objects are not listed in cluster mode by default: that would need `list` on every resource. Kinds named in `cluster.genericKinds` (group, version, resource) are listed, and the user adds the matching RBAC rows; `docs/cli.md` says which.
-- Inspected ConfigMaps: the collector issues `get` only on the ConfigMaps named in `inspect.configMaps` (namespace and name). The shipped ClusterRole does not grant `get` on ConfigMaps; `deploy/rbac` gains an example Role with `resourceNames` that the user fills in, so the grant is no wider than the config.
+- Inspected ConfigMaps: the collector issues `get` only on the ConfigMaps named in `inspect.configMaps` (namespace and name), through the full typed client. This is the one read that is not metadata-only; every other ConfigMap is still listed with the metadata client of ADR-0002. The shipped ClusterRole does not grant `get` on ConfigMaps; `deploy/rbac` gains an example Role with `resourceNames` that the user fills in, so the grant is no wider than the config.
 
 ### Schema version
 
