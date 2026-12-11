@@ -7,6 +7,7 @@ data:
   CATALOG_SERVICE_URL: http://catalog:8080
   ORDERS_URL: http://orders:8080
   SIDECAR_URL: http://localhost:9000
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
   apisix.yaml: |
     upstreams:
       - id: auth

@@ -106,3 +106,19 @@ func TestUpstreamParamPatterns(t *testing.T) {
 		t.Error("bad pattern accepted by gateway-internal-https")
 	}
 }
+
+func TestHTTPOrUnknownScheme(t *testing.T) {
+	for v, want := range map[string]bool{
+		"http://catalog:8080":                   true,
+		"HTTPS://auth.example.com":              true,
+		"${CATALOG_URL}":                        true,
+		"${SCHEME}://catalog":                   true,
+		"redis://:${REDIS_PASSWORD}@redis:6379": false,
+		"postgres://app:${DB_PASS}@db/shop":     false,
+		"catalgo":                               true,
+	} {
+		if got := httpOrUnknownScheme(v); got != want {
+			t.Errorf("httpOrUnknownScheme(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
