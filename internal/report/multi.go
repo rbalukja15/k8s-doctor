@@ -47,8 +47,9 @@ type MultiInput struct {
 	Filter string `json:"filter,omitempty"`
 	// Changed are the changed files that narrowed the run to the targets
 	// they affect (--changed or --diff-base), relative to the root when
-	// inside it. Nil when the run was not narrowed by a change.
-	Changed []string `json:"changed,omitempty"`
+	// inside it. Nil when the run was not narrowed, and an empty list (still
+	// written) when it was narrowed by a change that names no file.
+	Changed []string `json:"changed,omitzero"`
 	// DiffBase is the git ref --diff-base compared against.
 	DiffBase string `json:"diffBase,omitempty"`
 	LLM      bool   `json:"llm"`

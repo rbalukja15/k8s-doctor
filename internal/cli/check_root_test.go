@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -416,6 +417,42 @@ func TestDiffBase(t *testing.T) {
 	if code, _, errOut := run("check", "--root", root, "--diff-base", "no-such-ref"); code != cli.ExitError || !strings.Contains(errOut, "git diff") {
 		t.Errorf("bad ref: code %d, %q", code, errOut)
 	}
+	if code, _, errOut := run("check", "--root", root, "--diff-base", "--output=x"); code != cli.ExitUsage || !strings.Contains(errOut, "not a git ref") {
+		t.Errorf("option as ref: code %d, %q", code, errOut)
+	}
+
+	// A file moved away is a change to its old path, which the
+	// kustomization still names; a non-ASCII name comes through unquoted.
+	gitRun("checkout", "-q", "main")
+	gitRun("checkout", "-q", "-b", "move")
+	if err := os.MkdirAll(filepath.Join(root, "web", "base", "café"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun("mv", "web/base/deployment.yaml", "web/base/café/deployment.yaml")
+	gitRun("commit", "-q", "-m", "move")
+	code, out, errOut = run("check", "--root", root, "--diff-base", "main", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	r = report.MultiReport{}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 3 || !slices.Contains(r.Input.Changed, "web/base/café/deployment.yaml") || !slices.Contains(r.Input.Changed, "web/base/deployment.yaml") {
+		t.Errorf("moved file: changed %v, %d targets", r.Input.Changed, len(r.Targets))
+	}
+}
+
+// TestChangedEmptyStdin: an empty pipe narrows the run to nothing, says
+// so on stderr, and the JSON still records that the run was narrowed.
+func TestChangedEmptyStdin(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := cli.RunEnv([]string{"check", "--root", gitopsRoot, "--changed", "-", "--format", "json"},
+		cli.Env{Stdout: &stdout, Stderr: &stderr, Stdin: strings.NewReader(""), Getenv: func(string) string { return "" }})
+	if code != cli.ExitOK || !strings.Contains(stderr.String(), "read no paths from stdin") || !strings.Contains(stdout.String(), `"changed": []`) {
+		t.Errorf("code %d, stderr %q\n%s", code, stderr.String(), stdout.String())
+	}
+	validateV2(t, stdout.Bytes())
 }
 
 // TestTargetsMatchingNothingWarns: a --targets typo checks nothing, so it

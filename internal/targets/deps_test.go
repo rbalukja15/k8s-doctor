@@ -96,3 +96,46 @@ func TestSelectMissingReferencedFile(t *testing.T) {
 		}
 	}
 }
+
+// TestSelectDeletedFiles: a deleted file is no longer on disk, so a plain
+// directory target and a referenced directory that is gone count as a
+// whole, and a target whose kustomization cannot be read is still selected.
+func TestSelectDeletedFiles(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"argo/apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: plain}\nspec:\n  source: {path: plain}\n" +
+			"---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: overlay}\nspec:\n  source: {path: overlay}\n" +
+			"---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: broken}\nspec:\n  source: {path: broken}\n",
+		"plain/keep.yaml":            "kind: ConfigMap\n",
+		"overlay/kustomization.yaml": "resources: [./raw]\n",
+		"broken/kustomization.yaml":  "resources: [\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range targets.Select(root, res.Targets, []string{
+		filepath.Join(root, "plain/deleted.yaml"),
+		filepath.Join(root, "overlay/raw/deleted.yaml"),
+	}) {
+		got[s.Path] = strings.Join(s.Because, ",")
+		if s.Err != nil {
+			got[s.Path] = "error"
+		}
+	}
+	want := map[string]string{"plain": "plain/deleted.yaml", "overlay": "overlay/raw/deleted.yaml", "broken": "error"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRelTo(t *testing.T) {
+	root := filepath.FromSlash("/repo")
+	for p, want := range map[string]string{"/repo/a/b.yaml": "a/b.yaml", "/repo/..hidden": "..hidden", "/other/x": "", "/repo": "."} {
+		got, ok := targets.RelTo(root, filepath.FromSlash(p))
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: %q %v", p, got, ok)
+		}
+	}
+}

@@ -2,9 +2,9 @@ package targets
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,23 +46,48 @@ type generatorFiles struct {
 	Env   string   `json:"env"`
 }
 
-// Deps returns every file a target's build reads, as canonical absolute
-// paths: its kustomization files, the resources, patches, generator inputs
-// and other files they name, and everything below the kustomizations and
-// components it includes, followed to any depth. A target without a
-// kustomization depends on every file below it. Remote references are
-// skipped: a change in another repository is not a changed path here.
-func Deps(root string, t Target) (map[string]bool, error) {
-	deps := map[string]bool{}
+// DepSet is what a target's build reads: files, and directories whose
+// every file counts.
+type DepSet struct {
+	files map[string]bool
+	dirs  []string
+}
+
+// Has reports whether a change to the canonical path p can change the
+// target's build: p is one of its files, or lies under one of its
+// directories. A file deleted from a directory is no longer on disk, so a
+// directory counts as a whole.
+func (d DepSet) Has(p string) bool {
+	if d.files[p] {
+		return true
+	}
+	for _, dir := range d.dirs {
+		if strings.HasPrefix(p, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Deps returns what a target's build reads, as canonical absolute paths:
+// its kustomization files, the resources, patches, generator inputs and
+// other files they name, and the kustomizations and components it
+// includes, followed to any depth. A directory without a kustomization,
+// the target itself included, counts as a whole, and so does a named path
+// that no longer exists, since it may have been a directory. Remote
+// references are skipped: a change in another repository is not a changed
+// path here.
+func Deps(root string, t Target) (DepSet, error) {
+	deps := DepSet{files: map[string]bool{}}
 	dir := filepath.Join(root, filepath.FromSlash(t.Path))
-	if err := addDir(dir, deps, map[string]bool{}); err != nil {
-		return nil, err
+	if err := addDir(dir, &deps, map[string]bool{}); err != nil {
+		return DepSet{}, err
 	}
 	return deps, nil
 }
 
 // addDir adds a kustomization's files, or every file of a plain directory.
-func addDir(dir string, deps, seen map[string]bool) error {
+func addDir(dir string, deps *DepSet, seen map[string]bool) error {
 	dir = canon(dir)
 	if seen[dir] {
 		return nil
@@ -70,18 +95,11 @@ func addDir(dir string, deps, seen map[string]bool) error {
 	seen[dir] = true
 	kfile := collector.KustomizationFile(dir)
 	if kfile == "" {
-		return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() {
-				deps[canon(p)] = true
-			}
-			return nil
-		})
+		deps.dirs = append(deps.dirs, dir)
+		return nil
 	}
 	path := filepath.Join(dir, kfile)
-	deps[canon(path)] = true
+	deps.files[canon(path)] = true
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -135,9 +153,14 @@ func addDir(dir string, deps, seen map[string]bool) error {
 			}
 			continue
 		}
-		// A missing file is still a dependency: deleting it is a change
-		// that breaks the build.
-		deps[canon(p)] = true
+		// A missing path is still a dependency: deleting it is a change
+		// that breaks the build. It may have been a directory, whose
+		// deleted files are the changed paths.
+		c := canon(p)
+		deps.files[c] = true
+		if _, err := os.Lstat(p); err != nil {
+			deps.dirs = append(deps.dirs, c)
+		}
 	}
 	return nil
 }
@@ -164,13 +187,15 @@ type Selection struct {
 	// Because are the changed files that reach the target, relative to
 	// the root.
 	Because []string
+	// Err is set when the target's build files cannot be read. The target
+	// is then selected anyway, so a broken overlay is never silently left
+	// out; its build reports the error.
+	Err error
 }
 
 // Select returns the targets that changed files reach, in the order of ts.
 // changed are paths relative to the working directory, or absolute. A
-// changed Application file selects the targets it names. Targets whose
-// build files cannot be read are selected too, with the error as the
-// reason, so a broken overlay is never silently left out.
+// changed Application file selects the targets it names.
 func Select(root string, ts []Target, changed []string) []Selection {
 	changedSet := map[string]string{}
 	for _, c := range changed {
@@ -178,10 +203,10 @@ func Select(root string, ts []Target, changed []string) []Selection {
 	}
 	rootCanon := canon(root)
 	rel := func(abs, given string) string {
-		if r, err := filepath.Rel(rootCanon, abs); err == nil && !strings.HasPrefix(r, "..") {
-			return filepath.ToSlash(r)
+		if r, ok := RelTo(rootCanon, abs); ok {
+			return r
 		}
-		return given
+		return filepath.ToSlash(given)
 	}
 	var out []Selection
 	for _, t := range ts {
@@ -193,29 +218,26 @@ func Select(root string, ts []Target, changed []string) []Selection {
 			}
 		}
 		deps, err := Deps(root, t)
-		if err != nil {
-			because = append(because, "dependencies unreadable: "+err.Error())
-		}
 		for abs, given := range changedSet {
-			if deps[abs] {
+			if deps.Has(abs) {
 				because = append(because, rel(abs, given))
 			}
 		}
-		if len(because) == 0 {
+		if len(because) == 0 && err == nil {
 			continue
 		}
 		sort.Strings(because)
-		out = append(out, Selection{Target: t, Because: dedupe(because)})
+		out = append(out, Selection{Target: t, Because: slices.Compact(because), Err: err})
 	}
 	return out
 }
 
-func dedupe(s []string) []string {
-	out := s[:0]
-	for i, v := range s {
-		if i == 0 || v != s[i-1] {
-			out = append(out, v)
-		}
+// RelTo returns p relative to root with forward slashes, and false when p
+// is not inside root. Both must be absolute.
+func RelTo(root, p string) (string, bool) {
+	r, err := filepath.Rel(root, p)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", false
 	}
-	return out
+	return filepath.ToSlash(r), true
 }

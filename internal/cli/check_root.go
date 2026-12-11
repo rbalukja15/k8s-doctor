@@ -230,30 +230,41 @@ func changedFiles(o *checkOptions, env Env) ([]string, error) {
 			out = append(out, c)
 			continue
 		}
-		if env.Stdin == nil {
-			continue
-		}
-		sc := bufio.NewScanner(env.Stdin)
-		for sc.Scan() {
-			if line := strings.TrimSpace(sc.Text()); line != "" {
-				out = append(out, line)
+		read := 0
+		if env.Stdin != nil {
+			sc := bufio.NewScanner(env.Stdin)
+			for sc.Scan() {
+				if line := strings.TrimSpace(sc.Text()); line != "" {
+					out = append(out, line)
+					read++
+				}
+			}
+			if err := sc.Err(); err != nil {
+				return nil, fmt.Errorf("reading --changed from stdin: %w", err)
 			}
 		}
-		if err := sc.Err(); err != nil {
-			return nil, fmt.Errorf("reading --changed from stdin: %w", err)
+		if read == 0 {
+			// An empty pipe is how a failed step upstream looks too.
+			fmt.Fprintln(env.Stderr, "warning: --changed - read no paths from stdin, so no target is checked")
 		}
 	}
 	if o.diffBase != "" {
+		if strings.HasPrefix(o.diffBase, "-") {
+			// git would read it as an option.
+			return nil, fmt.Errorf("%w: --diff-base %q is not a git ref", errUsage, o.diffBase)
+		}
 		top, err := git(o.root, "rev-parse", "--show-toplevel")
 		if err != nil {
 			return nil, err
 		}
-		names, err := git(o.root, "diff", "--name-only", o.diffBase+"...HEAD")
+		// -z keeps unusual names unquoted; --no-renames lists a moved
+		// file's old path too, which is what a kustomization still names.
+		names, err := git(o.root, "diff", "--name-only", "-z", "--no-renames", o.diffBase+"...HEAD")
 		if err != nil {
 			return nil, err
 		}
-		for _, n := range strings.Split(names, "\n") {
-			if n = strings.TrimSpace(n); n != "" {
+		for _, n := range strings.Split(names, "\x00") {
+			if n != "" {
 				out = append(out, filepath.Join(top, filepath.FromSlash(n)))
 			}
 		}
@@ -278,8 +289,8 @@ func relToRoot(root, p string) string {
 	absRoot, err1 := filepath.Abs(root)
 	absP, err2 := filepath.Abs(p)
 	if err1 == nil && err2 == nil {
-		if r, err := filepath.Rel(absRoot, absP); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return filepath.ToSlash(r)
+		if r, ok := targets.RelTo(absRoot, absP); ok {
+			return r
 		}
 	}
 	return filepath.ToSlash(p)
