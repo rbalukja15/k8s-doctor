@@ -81,10 +81,13 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	if *updateDocs != "" && len(rep.Mismatches) > 0 {
+		// A table with misses or false positives must not become the
+		// published baseline, strict or not.
+		fmt.Fprintln(os.Stderr, "eval: fixtures mismatch, docs not updated")
+		os.Exit(1)
+	}
 	if *strict && len(rep.Mismatches) > 0 {
-		if *updateDocs != "" {
-			fmt.Fprintln(os.Stderr, "eval: fixtures mismatch, docs not updated")
-		}
 		os.Exit(1)
 	}
 	if *updateDocs != "" {
