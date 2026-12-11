@@ -18,6 +18,7 @@ import (
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -294,9 +295,38 @@ func (b *builder) add(tm metav1.TypeMeta, doc []byte) error {
 		return b.addObject("HorizontalPodAutoscaler", n.Namespace, n.Name, func() {
 			b.s.HorizontalPodAutoscalers = append(b.s.HorizontalPodAutoscalers, n)
 		})
+	case group == "networking.k8s.io" && tm.Kind == "Ingress" && tm.APIVersion == "networking.k8s.io/v1":
+		var o networkingv1.Ingress
+		return decodeInto(doc, &o, func() error {
+			i := Ingress(&o)
+			return b.addObject("Ingress", i.Namespace, i.Name, func() { b.s.Ingresses = append(b.s.Ingresses, i) })
+		})
+	case group == "networking.k8s.io" && tm.Kind == "NetworkPolicy":
+		var o networkingv1.NetworkPolicy
+		return decodeInto(doc, &o, func() error {
+			n := NetworkPolicy(&o)
+			return b.addObject("NetworkPolicy", n.Namespace, n.Name, func() { b.s.NetworkPolicies = append(b.s.NetworkPolicies, n) })
+		})
+	case group == "bitnami.com" && tm.Kind == "SealedSecret":
+		var o sealedSecret
+		return decodeInto(doc, &o, func() error {
+			n := o.normalize()
+			return b.addObject("SealedSecret", n.Namespace, n.Name, func() { b.s.SealedSecrets = append(b.s.SealedSecrets, n) })
+		})
+	case group == "configuration.konghq.com" && (tm.Kind == snapshot.KindKongPlugin || tm.Kind == snapshot.KindKongClusterPlugin):
+		var o kongPlugin
+		return decodeInto(doc, &o, func() error {
+			n := o.normalize(tm.Kind)
+			return b.addObject(n.Kind, n.Namespace, n.Name, func() { b.s.KongPlugins = append(b.s.KongPlugins, n) })
+		})
 	default:
-		// Kinds the snapshot does not model (Ingress, RBAC, CRDs, ...).
-		return nil
+		// Every other kind (RBAC, CRDs, custom resources, older API
+		// versions) is kept in generic, sanitized form (ADR-0003).
+		var o genericObject
+		return decodeInto(doc, &o, func() error {
+			n := o.normalize(group)
+			return b.addObject(group+"/"+n.Kind, n.Namespace, n.Name, func() { b.s.Objects = append(b.s.Objects, n) })
+		})
 	}
 }
 
@@ -363,6 +393,19 @@ func (b *builder) spec() snapshot.Spec {
 	sortMeta(s.HorizontalPodAutoscalers, func(x snapshot.HorizontalPodAutoscaler) snapshot.ObjectMeta { return x.ObjectMeta })
 	sortMeta(s.ConfigMaps, func(x snapshot.ConfigRef) snapshot.ObjectMeta { return x.ObjectMeta })
 	sortMeta(s.Secrets, func(x snapshot.ConfigRef) snapshot.ObjectMeta { return x.ObjectMeta })
+	sortMeta(s.Ingresses, func(x snapshot.Ingress) snapshot.ObjectMeta { return x.ObjectMeta })
+	sortMeta(s.NetworkPolicies, func(x snapshot.NetworkPolicy) snapshot.ObjectMeta { return x.ObjectMeta })
+	sortMeta(s.SealedSecrets, func(x snapshot.SealedSecret) snapshot.ObjectMeta { return x.ObjectMeta })
+	sort.SliceStable(s.KongPlugins, func(i, j int) bool {
+		return s.KongPlugins[i].Ref().String() < s.KongPlugins[j].Ref().String()
+	})
+	sort.SliceStable(s.Objects, func(i, j int) bool {
+		a, b := s.Objects[i], s.Objects[j]
+		if a.APIVersion != b.APIVersion {
+			return a.APIVersion < b.APIVersion
+		}
+		return a.Ref().String() < b.Ref().String()
+	})
 	return s
 }
 

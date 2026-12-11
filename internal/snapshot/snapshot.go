@@ -23,7 +23,11 @@ import (
 
 // SchemaVersion is the version of the snapshot JSON format. Bump it on any
 // incompatible change to the types in this package.
-const SchemaVersion = "v1alpha1"
+const SchemaVersion = "v1alpha2"
+
+// SchemaVersionV1Alpha1 is the previous version, still read: v1alpha2 only
+// adds sections (ADR-0003), which are empty in older snapshots.
+const SchemaVersionV1Alpha1 = "v1alpha1"
 
 // Mode says which collector produced a snapshot.
 type Mode string
@@ -74,7 +78,7 @@ type Overlay struct {
 // Validate checks the invariants every consumer relies on.
 func (s *Snapshot) Validate() error {
 	var errs []error
-	if s.SchemaVersion != SchemaVersion {
+	if s.SchemaVersion != SchemaVersion && s.SchemaVersion != SchemaVersionV1Alpha1 {
 		errs = append(errs, fmt.Errorf("unsupported schemaVersion %q (want %q)", s.SchemaVersion, SchemaVersion))
 	}
 	if !s.Mode.Valid() {

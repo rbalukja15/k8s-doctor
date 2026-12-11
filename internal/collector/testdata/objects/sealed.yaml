@@ -1,0 +1,39 @@
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: db
+  namespace: shop
+  annotations:
+    sealedsecrets.bitnami.com/namespace-wide: "true"
+spec:
+  encryptedData:
+    password: AgBy3i4OJSWK+PiTySYZZA9rO43cGDEq-sealed-ciphertext-leak
+  template:
+    metadata: {name: db-credentials, labels: {app: shop}}
+    type: Opaque
+    data:
+      username: template-plain-leak-value
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: shop-ip-allow, namespace: shop}
+plugin: ip-restriction
+config:
+  allow: [10.0.0.0/8]
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: global-rate-limit
+  annotations: {kubernetes.io/ingress.class: kong-a}
+plugin: rate-limiting
+config:
+  minute: 100
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongCredential
+metadata: {name: partner, namespace: shop}
+consumerRef: partner
+type: key-auth
+config:
+  key: kong-credential-leak-value

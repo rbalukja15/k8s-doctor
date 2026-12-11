@@ -1,0 +1,32 @@
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: gadget, namespace: shop}
+spec:
+  replicas: 2
+  secretName: gadget-tls
+  auth:
+    password: widget-password-leak-value
+    apiKey: widget-apikey-leak-value
+  template:
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/gadget:1.0
+          env:
+            - {name: MODE, value: widget-env-leak-value}
+data:
+  topLevel: widget-data-leak-value
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: no-spec, namespace: shop}
+status:
+  phase: Ready
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: reader}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]

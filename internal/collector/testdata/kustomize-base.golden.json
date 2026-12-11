@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "v1alpha1",
+  "schemaVersion": "v1alpha2",
   "mode": "manifest",
   "source": {
     "path": "testdata/kustomize/base",

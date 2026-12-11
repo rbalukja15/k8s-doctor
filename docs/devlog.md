@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: More kinds in the snapshot (#43, manifest mode)
+
+- Ingress, NetworkPolicy, SealedSecret and KongPlugin/KongClusterPlugin get typed models; every other object is kept as a sanitized generic object, as ADR-0003 decides. Snapshot schema is now `v1alpha2`; `v1alpha1` snapshots still load.
+- SealedSecret ciphertext, template data and Kong plugin config values decode into the same value-discarding type as Secret data, so they are never held as strings.
+- Generic specs are walked once: env literals dropped, credential-looking keys redacted (keys ending in `name` kept, so `secretName` survives). `last-applied-configuration` is dropped everywhere; KongCredential is metadata only; specs over 64 KiB are left out with a note.
+- Selectors keep `nil` (absent) apart from `{}` (everything), since a NetworkPolicy with `podSelector: {}` means every pod.
+
 ## 2026-12-07: LLM explanations with a faithfulness check
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.

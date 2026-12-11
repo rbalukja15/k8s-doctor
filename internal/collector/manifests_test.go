@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
@@ -43,6 +45,7 @@ func TestGolden(t *testing.T) {
 		"kustomize-base": "testdata/kustomize/base",
 		"kustomize-prod": "testdata/kustomize/overlays/prod",
 		"crossmode":      crossModeDir,
+		"objects":        "testdata/objects",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := marshal(t, collect(t, dir))
@@ -75,8 +78,14 @@ func TestNoSecretValues(t *testing.T) {
 		"debug-config-value", "s3cr3t-literal-token",
 		"generated-secret-token", "hello-from-generator",
 		"crossmode-configmap-value", "crossmode-secret-value", "crossmode-env-value",
+		// ADR-0003: SealedSecret ciphertext and template data,
+		// last-applied-configuration, credential keys and env literals in
+		// custom resources, top-level fields of unknown kinds, KongCredential.
+		"sealed-ciphertext-leak", "template-plain-leak-value", "last-applied-leak-value",
+		"widget-password-leak-value", "widget-apikey-leak-value", "widget-env-leak-value",
+		"widget-data-leak-value", "kong-credential-leak-value",
 	}
-	for _, dir := range []string{"testdata/plain", "testdata/kustomize/overlays/prod", crossModeDir} {
+	for _, dir := range []string{"testdata/plain", "testdata/kustomize/overlays/prod", crossModeDir, "testdata/objects"} {
 		out := string(marshal(t, collect(t, dir)))
 		for _, leak := range leaks {
 			if strings.Contains(out, leak) {
@@ -173,6 +182,41 @@ func TestErrors(t *testing.T) {
 		}
 		if c.want != "" && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one containing %q", name, err, c.want)
+		}
+	}
+}
+
+// TestGitopsFixtureObjects is the #43 acceptance check on the #37 fixture:
+// each tenant overlay has its Ingress, KongPlugin and SealedSecret, and no
+// SealedSecret ciphertext reaches the snapshot.
+func TestGitopsFixtureObjects(t *testing.T) {
+	const tenants = "../../fixtures/e2e/gitops/deployables/webshop/overlays/prod/tenant"
+	for _, tenant := range []string{"acme", "globex"} {
+		dir := filepath.Join(tenants, tenant)
+		s := collect(t, dir)
+		if len(s.Spec.Ingresses) == 0 || len(s.Spec.KongPlugins) == 0 || len(s.Spec.SealedSecrets) == 0 {
+			t.Errorf("%s: %d ingresses, %d kong plugins, %d sealed secrets", tenant, len(s.Spec.Ingresses), len(s.Spec.KongPlugins), len(s.Spec.SealedSecrets))
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "sealedsecret.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sealed struct {
+			Spec struct {
+				EncryptedData map[string]string `json:"encryptedData"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal(raw, &sealed); err != nil {
+			t.Fatal(err)
+		}
+		if len(sealed.Spec.EncryptedData) == 0 {
+			t.Fatalf("%s: fixture has no ciphertext to look for", tenant)
+		}
+		out := string(marshal(t, s))
+		for key, ciphertext := range sealed.Spec.EncryptedData {
+			if strings.Contains(out, ciphertext) {
+				t.Errorf("%s: ciphertext of %s in the snapshot", tenant, key)
+			}
 		}
 	}
 }
