@@ -141,6 +141,9 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	if o.targets != "" || o.failOnBuildError || len(o.changed) > 0 || o.diffBase != "" {
 		return 0, fmt.Errorf("%w: --targets, --fail-on-build-error, --changed and --diff-base need --root", errUsage)
 	}
+	if o.input.cluster && o.input.multiContext() {
+		return runCheckContexts(o, env)
+	}
 	failOn, err := parseFailOn(o.failOn)
 	if err != nil {
 		return 0, err

@@ -79,7 +79,7 @@ func multiFixture(t *testing.T) *report.MultiReport {
 func TestMultiReport(t *testing.T) {
 	r := multiFixture(t)
 	s := r.Summary
-	want := map[string]int{report.TargetOK: 2, report.TargetBuildFailed: 1, report.TargetSkipped: 1}
+	want := map[string]int{report.TargetOK: 2, report.TargetBuildFailed: 1, report.TargetSkipped: 1, report.TargetAuthFailed: 0, report.TargetUnreachable: 0, report.TargetCollectFailed: 0}
 	if s.Targets != 4 || !reflect.DeepEqual(s.ByStatus, want) || s.Total != len(r.Targets[0].Findings) || s.Total == 0 {
 		t.Errorf("summary %+v", s)
 	}

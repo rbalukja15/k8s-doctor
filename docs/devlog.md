@@ -2,6 +2,12 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Several kube contexts (#53)
+
+- `--context a,b` (or repeated) and `--all-contexts` make `check --cluster` a v2 run with one target per context. Contexts are collected in parallel, each with its own timeout, and one that fails is a target with status `auth-failed`, `unreachable` or `collect-failed`; the others are still checked, and the run exits 1.
+- Credential failures are classified before the user sees them: a 401, an exec plugin or OIDC error, an expired token. A failing exec plugin reaches the collector either as a "getting credentials" error, whose cause is appended to the message (a missing kubelogin is not fixed by logging in), or as the 401 a credential-less request gets. A 403 is never an auth failure: OIDC user names (oidc:alice) would otherwise look like one.
+- client-go sends no credentials over plain http, so the tests run TLS httptest servers with `insecure-skip-tls-verify`. A server that answers every list with an empty list is enough for the collector to finish.
+
 ## 2026-12-11: Published eval table (#22)
 
 - README.md and docs/evaluation.md carry the detection table between markers; `make eval-docs` rewrites both from `make eval`, and `TestDocsMatchEval` fails when either is stale, so the numbers cannot drift from the fixtures.
