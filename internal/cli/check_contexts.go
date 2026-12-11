@@ -89,8 +89,9 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 	// memory stays bounded by the slots, not by the number of contexts.
 	results := make([]report.TargetResult, len(names))
 	var rulesMu sync.Mutex
-	// At most maxParallelContexts at a time: each holds a full cluster's
-	// lists in memory, and exec plugins may each open a login prompt.
+	// At most maxParallelContexts at a time, to bound memory and API load.
+	// Contexts that need an interactive login (device code, browser) may
+	// still prompt at the same time; log in to those first.
 	slots := make(chan struct{}, maxParallelContexts)
 	var wg sync.WaitGroup
 	for i, name := range names {
