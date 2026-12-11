@@ -410,7 +410,7 @@ func TestSymlinkedKustomizationFile(t *testing.T) {
 	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
 		t.Errorf("leaf targets = %v", got)
 	}
-	if len(res.Skipped) != 1 || res.Skipped[0].Path != "linked" || res.Skipped[0].Reason != "symlink leaves the root" {
+	if len(res.Skipped) != 1 || res.Skipped[0].Path != "linked" || !strings.HasPrefix(res.Skipped[0].Reason, "symlink leaves the root;") {
 		t.Errorf("leaf skipped = %+v", res.Skipped)
 	}
 
@@ -422,6 +422,45 @@ func TestSymlinkedKustomizationFile(t *testing.T) {
 		return s.Application == "linked" && strings.HasPrefix(s.Reason, "kustomization file leaves the root")
 	}) {
 		t.Errorf("argo: targets %+v, skipped %+v", res.Targets, res.Skipped)
+	}
+}
+
+// TestSymlinkedBase: a reference through a symlinked folder matches the
+// folder it points at, so the base is not listed as a leaf target.
+func TestSymlinkedBase(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"shared/kustomization.yaml":  kustomization,
+		"overlay/kustomization.yaml": "resources: [../link]\n",
+	})
+	if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, "link")); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
+		t.Errorf("leaf targets = %v, want [overlay]", got)
+	}
+}
+
+// TestIgnoredFolderReferences pins a known gap: hidden, vendor and
+// node_modules folders are not walked, so a base used only from there is
+// listed as a leaf target. docs/cli.md says so.
+func TestIgnoredFolderReferences(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"base/kustomization.yaml":            kustomization,
+		"vendor/overlay/kustomization.yaml":  "resources: [../../base]\n",
+		".hidden/overlay/kustomization.yaml": "resources: [../../base]\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"base"}) {
+		t.Errorf("leaf targets = %v, want [base]", got)
 	}
 }
 
