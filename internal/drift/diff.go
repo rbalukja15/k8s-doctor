@@ -283,6 +283,17 @@ var references = []struct {
 		}
 		return ""
 	}},
+	{regexp.MustCompile(`^(.*\.(?:env\[name=[^\]]*\]|envFrom\[\d+\]))\.ref$`), func(f map[string]string, p string) string {
+		switch f[p+".sourceType"] {
+		case "configMapKeyRef", "configMapRef":
+			return "ConfigMap"
+		case "secretKeyRef", "secretRef":
+			return "Secret"
+		}
+		return ""
+	}},
+	{regexp.MustCompile(`^(.*\.imagePullSecrets\[\d+\])$`), func(map[string]string, string) string { return "Secret" }},
+	{regexp.MustCompile(`^(.*\.projectedSecrets\[\d+\])\.name$`), func(map[string]string, string) string { return "Secret" }},
 }
 
 // fields flattens an object and rewrites references to renamed objects in
@@ -296,6 +307,12 @@ func (n *normalizer) fields(ref snapshot.ResourceRef, obj map[string]any) map[st
 				target := snapshot.ResourceRef{Kind: r.kind(out, m[1]), Namespace: ref.Namespace, Name: v}
 				if orig, ok := n.renamed[target.String()]; ok {
 					out[path] = orig
+				} else if target.Kind == "Secret" {
+					// A Secret a SealedSecret provides is named after it.
+					target.Kind = "SealedSecret"
+					if orig, ok := n.renamed[target.String()]; ok {
+						out[path] = orig
+					}
 				}
 			}
 		}

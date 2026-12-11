@@ -1,0 +1,23 @@
+description: "A Deployment and an Ingress referencing Secrets through every supported field, none of them in the output; one exists in another namespace."
+kind: positive
+rules:
+  - secret-ref-missing
+findings:
+  - rule: secret-ref-missing
+    resource: Deployment/shop/web
+    field: spec.template.spec.volumes[name=certs].secret.secretName
+  - rule: secret-ref-missing
+    resource: Deployment/shop/web
+    field: spec.template.spec.volumes[name=bundle].projected.sources[secret.name=web-bundle]
+  - rule: secret-ref-missing
+    resource: Deployment/shop/web
+    field: spec.template.spec.imagePullSecrets[name=registry-pull]
+  - rule: secret-ref-missing
+    resource: Deployment/shop/web
+    field: spec.template.spec.containers[name=web].env[name=DB_PASSWORD].valueFrom.secretKeyRef.name
+  - rule: secret-ref-missing
+    resource: Deployment/shop/web
+    field: spec.template.spec.containers[name=web].envFrom[0].secretRef.name
+  - rule: secret-ref-missing
+    resource: Ingress/shop/web
+    field: spec.tls[secretName=web-manual-tls].secretName

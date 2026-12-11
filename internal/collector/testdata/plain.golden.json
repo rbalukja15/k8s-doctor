@@ -90,7 +90,8 @@
                   },
                   {
                     "name": "DB_PASSWORD",
-                    "sourceType": "secretKeyRef"
+                    "sourceType": "secretKeyRef",
+                    "ref": "api-db"
                   }
                 ]
               }

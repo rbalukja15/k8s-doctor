@@ -1,0 +1,5 @@
+description: "Secrets provided by SealedSecrets (by template name and by prefixed name), an allowlisted runtime pull secret, an optional reference, and a cert-manager TLS secret."
+kind: near-miss
+rules:
+  - secret-ref-missing
+findings: []

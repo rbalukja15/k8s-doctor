@@ -124,6 +124,9 @@ func podSpec(p *corev1.PodSpec) snapshot.PodSpec {
 	for i := range p.Volumes {
 		out.Volumes = append(out.Volumes, volume(&p.Volumes[i]))
 	}
+	for _, ref := range p.ImagePullSecrets {
+		out.ImagePullSecrets = append(out.ImagePullSecrets, ref.Name)
+	}
 	for i := range p.InitContainers {
 		out.InitContainers = append(out.InitContainers, container(&p.InitContainers[i]))
 	}
@@ -139,15 +142,20 @@ func volume(v *corev1.Volume) snapshot.Volume {
 	case src.HostPath != nil:
 		out.Type, out.HostPath = "hostPath", src.HostPath.Path
 	case src.ConfigMap != nil:
-		out.Type, out.Source = "configMap", src.ConfigMap.Name
+		out.Type, out.Source, out.Optional = "configMap", src.ConfigMap.Name, isTrue(src.ConfigMap.Optional)
 	case src.Secret != nil:
-		out.Type, out.Source = "secret", src.Secret.SecretName
+		out.Type, out.Source, out.Optional = "secret", src.Secret.SecretName, isTrue(src.Secret.Optional)
 	case src.PersistentVolumeClaim != nil:
 		out.Type, out.Source = "persistentVolumeClaim", src.PersistentVolumeClaim.ClaimName
 	case src.EmptyDir != nil:
 		out.Type = "emptyDir"
 	case src.Projected != nil:
 		out.Type = "projected"
+		for _, ps := range src.Projected.Sources {
+			if ps.Secret != nil {
+				out.ProjectedSecrets = append(out.ProjectedSecrets, snapshot.ProjectedSecret{Name: ps.Secret.Name, Optional: isTrue(ps.Secret.Optional)})
+			}
+		}
 	case src.DownwardAPI != nil:
 		out.Type = "downwardAPI"
 	case src.Ephemeral != nil:
@@ -196,10 +204,28 @@ func container(c *corev1.Container) snapshot.Container {
 	// Literal env values are dropped here: only the name and the kind of
 	// source survive, so values can never reach a report or a prompt.
 	for _, e := range c.Env {
-		out.Env = append(out.Env, snapshot.EnvVar{Name: e.Name, SourceType: envSource(&e)})
+		v := snapshot.EnvVar{Name: e.Name, SourceType: envSource(&e)}
+		switch vf := e.ValueFrom; {
+		case vf == nil:
+		case vf.SecretKeyRef != nil:
+			v.Ref, v.Optional = vf.SecretKeyRef.Name, isTrue(vf.SecretKeyRef.Optional)
+		case vf.ConfigMapKeyRef != nil:
+			v.Ref, v.Optional = vf.ConfigMapKeyRef.Name, isTrue(vf.ConfigMapKeyRef.Optional)
+		}
+		out.Env = append(out.Env, v)
+	}
+	for _, e := range c.EnvFrom {
+		switch {
+		case e.SecretRef != nil:
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "secretRef", Ref: e.SecretRef.Name, Optional: isTrue(e.SecretRef.Optional)})
+		case e.ConfigMapRef != nil:
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "configMapRef", Ref: e.ConfigMapRef.Name, Optional: isTrue(e.ConfigMapRef.Optional)})
+		}
 	}
 	return out
 }
+
+func isTrue(b *bool) bool { return b != nil && *b }
 
 func envSource(e *corev1.EnvVar) string {
 	switch vf := e.ValueFrom; {

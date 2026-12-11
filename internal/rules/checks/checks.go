@@ -46,6 +46,7 @@ func All() []rules.Rule {
 		newInternalHostUnrestricted(),
 		newTLSHostUncovered(),
 		newTLSSecretShared(),
+		newSecretRefMissing(),
 	}
 }
 

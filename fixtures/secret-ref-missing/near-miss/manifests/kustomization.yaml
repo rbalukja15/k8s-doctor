@@ -1,0 +1,7 @@
+# A tenant overlay: namePrefix renames the SealedSecret web-env to
+# acme-web-env (kustomize does not rewrite references to a SealedSecret, so
+# the envFrom names the prefixed name itself).
+namespace: shop
+namePrefix: acme-
+resources:
+  - app.yaml

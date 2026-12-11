@@ -107,8 +107,10 @@ type PodSpec struct {
 	Affinity                  *Affinity                  `json:"affinity,omitempty"`
 	TopologySpreadConstraints []TopologySpreadConstraint `json:"topologySpreadConstraints,omitempty"`
 	Volumes                   []Volume                   `json:"volumes,omitempty"`
-	InitContainers            []Container                `json:"initContainers,omitempty"`
-	Containers                []Container                `json:"containers"`
+	// ImagePullSecrets names the Secrets the kubelet pulls images with.
+	ImagePullSecrets []string    `json:"imagePullSecrets,omitempty"`
+	InitContainers   []Container `json:"initContainers,omitempty"`
+	Containers       []Container `json:"containers"`
 }
 
 // PodSecurityContext is the pod-level security context.
@@ -149,6 +151,16 @@ type Volume struct {
 	HostPath string `json:"hostPath,omitempty"`
 	// Source names the ConfigMap, Secret or PVC the volume refers to.
 	Source string `json:"source,omitempty"`
+	// Optional is set when a configMap or secret volume may be missing.
+	Optional bool `json:"optional,omitempty"`
+	// ProjectedSecrets names the Secrets a projected volume draws from.
+	ProjectedSecrets []ProjectedSecret `json:"projectedSecrets,omitempty"`
+}
+
+// ProjectedSecret is one Secret source of a projected volume.
+type ProjectedSecret struct {
+	Name     string `json:"name"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // Container keeps the container fields that rules inspect. Env values are
@@ -164,6 +176,16 @@ type Container struct {
 	SecurityContext *ContainerSecurityContext `json:"securityContext,omitempty"`
 	Ports           []ContainerPort           `json:"ports,omitempty"`
 	Env             []EnvVar                  `json:"env,omitempty"`
+	EnvFrom         []EnvFromSource           `json:"envFrom,omitempty"`
+}
+
+// EnvFromSource is an envFrom entry: the ConfigMap or Secret whose keys
+// all become variables.
+type EnvFromSource struct {
+	// SourceType is "configMapRef" or "secretRef".
+	SourceType string `json:"sourceType"`
+	Ref        string `json:"ref"`
+	Optional   bool   `json:"optional,omitempty"`
 }
 
 // Resources holds requests and limits as Kubernetes quantity strings.
@@ -214,6 +236,10 @@ type ContainerPort struct {
 type EnvVar struct {
 	Name       string `json:"name"`
 	SourceType string `json:"sourceType"`
+	// Ref names the ConfigMap or Secret of a configMapKeyRef or
+	// secretKeyRef, and Optional is its optional flag.
+	Ref      string `json:"ref,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // Service is a Kubernetes Service.

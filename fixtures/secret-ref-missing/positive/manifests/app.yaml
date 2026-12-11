@@ -1,0 +1,42 @@
+# Every kind of reference, each to a Secret that is not in the output.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: shop}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      imagePullSecrets: [{name: registry-pull}]
+      containers:
+        - name: web
+          image: registry.example.com/web:1.0
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: web-db, key: password}}
+          envFrom:
+            - secretRef: {name: web-env}
+      volumes:
+        - name: certs
+          secret: {secretName: web-certs}
+        - name: bundle
+          projected:
+            sources:
+              - secret: {name: web-bundle}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [web.example.com]
+      secretName: web-manual-tls
+  rules:
+    - host: web.example.com
+---
+# A Secret of the same name in another namespace does not count.
+apiVersion: v1
+kind: Secret
+metadata: {name: web-db, namespace: other}
+stringData: {password: not-a-real-value}

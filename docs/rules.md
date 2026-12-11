@@ -30,6 +30,7 @@ Run `k8s-doctor rules` for the list built into your binary.
 | `ingress-internal-host-unrestricted` | ingress | high | manifest | An Ingress with a host matching `params.internalHosts` (`*` spans dots, case is ignored) whose `konghq.com/plugins` names no enabled KongPlugin (same namespace) or KongClusterPlugin of type `ip-restriction`. A plugin with an allowlist-like name but another type does not count. Needs params. |
 | `ingress-tls-host-uncovered` | ingress | medium | manifest | A `rules[].host` that no `tls[].hosts` entry of the same Ingress covers. A wildcard (`*.example.com`) covers exactly one label. Ingresses with no `tls` section are plain HTTP and not checked. One finding per host. |
 | `ingress-tls-secret-shared` | ingress | low | manifest | One `secretName` in a namespace covering more distinct hosts than `params.maxHosts` (default 1), across every Ingress that uses it. Reported once, on the first of those Ingresses, with the hosts and Ingresses as evidence. |
+| `secret-ref-missing` | hygiene | high | manifest | A Secret named by an env `secretKeyRef`, an `envFrom` `secretRef`, a secret or projected volume, `imagePullSecrets` or an Ingress `tls[].secretName` that is neither a Secret nor a SealedSecret's Secret (its template name, else its own name) in the same namespace of the output. Optional references are skipped. TLS secrets of an Ingress with a cert-manager issuer annotation count as present, wherever they are used. Names created at runtime go in `params.runtimeSecrets` (glob patterns). Manifest mode only, since a cluster snapshot may leave Secrets out. |
 
 ## Configuring rules
 
@@ -76,6 +77,15 @@ rules:
   ingress-tls-secret-shared:
     params:
       maxHosts: 3
+```
+
+`secret-ref-missing` runs without params; names created at runtime can be allowed:
+
+```yaml
+rules:
+  secret-ref-missing:
+    params:
+      runtimeSecrets: ["*-tls", registry-credentials]
 ```
 
 The ingress rules run in manifest mode only for now; the cluster collector does not list Ingresses or Kong plugins yet (#43).
