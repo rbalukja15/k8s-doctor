@@ -1,0 +1,6 @@
+inspect:
+  configMapKeys: [apisix.yaml]
+rules:
+  apisix-mutation-route-unscoped:
+    params:
+      authzPlugin: authz-keycloak

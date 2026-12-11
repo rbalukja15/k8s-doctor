@@ -1,0 +1,64 @@
+# orders-write accepts POST with only a #GET scope; orders-any lists no
+# methods (all of them) and covers only GET and POST; orders-shared gets
+# its #GET-only permissions from a plugin_config; two routes without ids
+# share /items and are told apart by index; /reports has an empty
+# permissions list.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: gw}
+data:
+  apisix.yaml: |
+    routes:
+      - id: orders-write
+        uri: /orders
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET"]
+        upstream_id: orders
+      - id: orders-any
+        uris: [/orders/*]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET", "orders#post"]
+        upstream_id: orders
+      - id: orders-shared
+        uri: /orders/shared
+        methods: [DELETE]
+        plugin_config_id: read-only
+        upstream_id: orders
+      - uri: /items
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: ["items#GET"]
+        upstream_id: orders
+      - uri: /items
+        methods: [PUT]
+        plugins:
+          authz-keycloak:
+            permissions: ["items#GET"]
+        upstream_id: orders
+      - id: reports
+        uri: /reports
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: []
+        upstream_id: orders
+    plugin_configs:
+      - id: read-only
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET"]
+    upstreams:
+      - id: orders
+        nodes:
+          - {host: orders.shop, port: 8080, weight: 1}
+    #END
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: broken, namespace: gw}
+data:
+  apisix.yaml: "routes: [\n"

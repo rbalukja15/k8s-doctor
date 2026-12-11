@@ -1,0 +1,26 @@
+description: "A POST route with only a #GET scope, a route with no methods covering only GET and POST, a DELETE route whose #GET-only permissions come from a plugin_config, two id-less routes on one URI, a route with an empty permissions list, and an apisix.yaml that does not parse."
+kind: positive
+rules:
+  - apisix-mutation-route-unscoped
+findings:
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[id=orders-write].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[id=orders-any].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[id=orders-shared].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[3].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[4].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/gateway
+    field: data[apisix.yaml].routes[id=reports].plugins.authz-keycloak.permissions
+  - rule: apisix-mutation-route-unscoped
+    resource: ConfigMap/gw/broken
+    field: data[apisix.yaml]

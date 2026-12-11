@@ -31,6 +31,7 @@ Run `k8s-doctor rules` for the list built into your binary.
 | `ingress-tls-host-uncovered` | ingress | medium | manifest | A `rules[].host` that no `tls[].hosts` entry of the same Ingress covers. A wildcard (`*.example.com`) covers exactly one label, and a `tls` entry with no `hosts` covers every host. Ingresses with no `tls` section are plain HTTP and not checked. One finding per host. |
 | `ingress-tls-secret-shared` | ingress | low | manifest | One `secretName` in a namespace covering more distinct hosts than `params.maxHosts` (default 1), across every Ingress that uses it. Reported once, on the first of those Ingresses, with the hosts and Ingresses as evidence. |
 | `secret-ref-missing` | hygiene | high | manifest | A Secret named by an env `secretKeyRef`, an `envFrom` `secretRef`, a secret or projected volume, `imagePullSecrets` or an Ingress `tls[].secretName` that is neither a Secret nor a SealedSecret's Secret (its template name, else its own name) in the same namespace of the output. Optional references are skipped. TLS secrets of an Ingress with a cert-manager issuer annotation count as present, wherever they are used. Names created at runtime go in `params.runtimeSecrets` (glob patterns). Manifest mode only, since a cluster snapshot may leave Secrets out. |
+| `apisix-mutation-route-unscoped` | gateway | high | manifest | An APISIX route, read from an inspected `apisix.yaml` ConfigMap key, that accepts POST, PUT, PATCH or DELETE (explicitly, or by listing no methods) and uses `params.authzPlugin`, while no permission in the plugin's `permissions` names a scope for that method: `orders#GET` alone lets readers write. A permission without a scope covers every method. Plugins from `plugin_config_id` count; plugins from `service_id` are not followed, and a plugin with no permissions list (`lazy_load_paths`) is not judged. If no inspected key matches `configKeys`, the rule checks nothing, so list the key in `inspect.configMapKeys`. An `apisix.yaml` that does not parse is a finding on its ConfigMap. Needs params, and the key in `inspect.configMapKeys`. |
 
 ## Configuring rules
 
@@ -86,6 +87,20 @@ rules:
   secret-ref-missing:
     params:
       runtimeSecrets: ["*-tls", registry-credentials]
+```
+
+`apisix-mutation-route-unscoped` reads `apisix.yaml` from inspected ConfigMap values, so the key has to be inspected as well ([cli.md](cli.md#inspected-config-values)):
+
+```yaml
+inspect:
+  configMapKeys: [apisix.yaml]
+rules:
+  apisix-mutation-route-unscoped:
+    params:
+      authzPlugin: authz-keycloak     # required
+      permissionsField: permissions   # default
+      scopeSeparator: "#"             # default
+      configKeys: [apisix.yaml]       # default
 ```
 
 The ingress rules run in manifest mode only for now; the cluster collector does not list Ingresses or Kong plugins yet (#43).
