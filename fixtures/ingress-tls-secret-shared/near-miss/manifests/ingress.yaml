@@ -1,0 +1,25 @@
+# The same secret name in two namespaces is two secrets; a host listed
+# twice counts once.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: acme}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [acme.example.com]
+      secretName: shop-tls
+    - hosts: [ACME.example.com]
+      secretName: shop-tls
+  rules:
+    - host: acme.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: globex}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [globex.example.com]
+      secretName: shop-tls
+  rules:
+    - host: globex.example.com

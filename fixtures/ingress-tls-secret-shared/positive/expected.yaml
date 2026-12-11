@@ -1,0 +1,8 @@
+description: "Three hosts across two Ingresses on one TLS secret, with maxHosts 2."
+kind: positive
+rules:
+  - ingress-tls-secret-shared
+findings:
+  - rule: ingress-tls-secret-shared
+    resource: Ingress/shop/api
+    field: spec.tls[secretName=shared-tls]

@@ -1,0 +1,4 @@
+rules:
+  ingress-internal-host-unrestricted:
+    params:
+      internalHosts: ["*.internal.example.com"]

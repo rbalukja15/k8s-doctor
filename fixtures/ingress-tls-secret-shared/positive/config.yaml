@@ -1,0 +1,4 @@
+rules:
+  ingress-tls-secret-shared:
+    params:
+      maxHosts: 2

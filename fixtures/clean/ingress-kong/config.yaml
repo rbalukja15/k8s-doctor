@@ -4,3 +4,6 @@ rules:
       issuerByClass:
         kong-a: issuer-a
         kong-b: issuer-b
+  ingress-internal-host-unrestricted:
+    params:
+      internalHosts: ["shop.example.com"]

@@ -43,6 +43,9 @@ func All() []rules.Rule {
 		newAPIRemoved(),
 		newIssuerMismatch(),
 		newKongPluginMissing(),
+		newInternalHostUnrestricted(),
+		newTLSHostUncovered(),
+		newTLSSecretShared(),
 	}
 }
 

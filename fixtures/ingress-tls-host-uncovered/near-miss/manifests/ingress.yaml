@@ -1,0 +1,24 @@
+# Hosts covered across two tls entries, by a wildcard and with different
+# case; an Ingress with no tls at all is plain HTTP and not checked.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [Shop.example.com]
+      secretName: shop-tls
+    - hosts: ["*.api.example.com"]
+      secretName: api-tls
+  rules:
+    - host: shop.example.com
+    - host: v1.api.example.com
+    - {}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: plain, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: plain.example.com

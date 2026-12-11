@@ -1,0 +1,15 @@
+# api.example.com is routed but not in tls; the wildcard covers one label
+# only, so a.b.shop.example.com is not covered either.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [shop.example.com, "*.shop.example.com"]
+      secretName: shop-tls
+  rules:
+    - host: shop.example.com
+    - host: www.shop.example.com
+    - host: api.example.com
+    - host: a.b.shop.example.com

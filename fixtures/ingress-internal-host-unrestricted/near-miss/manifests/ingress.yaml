@@ -1,0 +1,43 @@
+# ops is restricted by a KongClusterPlugin; public serves a host that only
+# looks internal (internal.example.com.evil.example.net is not under the
+# pattern), and a plugin of another type with an allowlist-like name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops
+  namespace: shop
+  annotations: {konghq.com/plugins: "rate-limit, office-ip-allow"}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: OPS.internal.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata: {name: office-ip-allow}
+plugin: ip-restriction
+config: {allow: [192.0.2.0/24]}
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: rate-limit, namespace: shop}
+plugin: rate-limiting
+config: {minute: 60}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: public
+  namespace: shop
+  annotations: {konghq.com/plugins: public-ip-allow}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: internal.example.com.evil.example.net
+    - host: www.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: public-ip-allow, namespace: shop}
+plugin: cors
+config: {origins: ["*"]}

@@ -1,3 +1,3 @@
-description: "An Ingress on kong-a with its configured issuer and a KongPlugin that resolves, with ingress-issuer-mismatch configured."
+description: "An Ingress on kong-a with its configured issuer and a KongPlugin that resolves, with ingress-issuer-mismatch configured and its host listed as internal (restricted by an ip-restriction plugin)."
 kind: clean
 findings: []

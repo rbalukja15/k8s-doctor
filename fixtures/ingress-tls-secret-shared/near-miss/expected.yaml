@@ -1,0 +1,5 @@
+description: "One secret name in two namespaces, and one host listed twice, with the default maxHosts of 1."
+kind: near-miss
+rules:
+  - ingress-tls-secret-shared
+findings: []

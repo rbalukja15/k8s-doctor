@@ -134,23 +134,13 @@ func newKongPluginMissing() rules.Rule {
 }
 
 func (r kongPluginMissing) Evaluate(s *snapshot.Snapshot) []rules.Finding {
-	namespaced := map[string]bool{}
-	cluster := map[string]bool{}
-	for i := range s.Spec.KongPlugins {
-		k := &s.Spec.KongPlugins[i]
-		if k.Kind == snapshot.KindKongClusterPlugin {
-			cluster[k.Name] = true
-		} else {
-			namespaced[k.Namespace+"/"+k.Name] = true
-		}
-	}
+	lookup := kongPluginLookup(s)
 	var out []rules.Finding
 	for i := range s.Spec.Ingresses {
 		ing := &s.Spec.Ingresses[i]
 		missing := map[string]bool{}
-		for _, name := range strings.Split(ing.Annotations[annotationKongPlugins], ",") {
-			name = strings.TrimSpace(name)
-			if name != "" && !namespaced[ing.Namespace+"/"+name] && !cluster[name] {
+		for _, name := range pluginNames(ing) {
+			if lookup(ing.Namespace, name) == nil {
 				missing[name] = true
 			}
 		}

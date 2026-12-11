@@ -1,0 +1,5 @@
+description: "Hosts covered across tls entries, by a wildcard and in another case, a host-less rule, and an Ingress without tls."
+kind: near-miss
+rules:
+  - ingress-tls-host-uncovered
+findings: []

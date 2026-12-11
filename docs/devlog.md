@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Host and TLS rules for Ingresses (#47)
+
+- `ingress-internal-host-unrestricted` resolves each `konghq.com/plugins` name the way Kong does (namespace first, then cluster plugins) and only counts an enabled plugin of type `ip-restriction`. The plugin's name means nothing: `office-ip-allow` of type `cors` restricts nobody.
+- Host patterns use `path.Match`, whose `*` stops only at `/`, so in a hostname it spans dots. `*.internal.example.com` matches `a.b.internal.example.com`, which is what an "internal zone" pattern should do; TLS wildcards are the opposite and cover one label, as certificates do.
+- `ingress-tls-host-uncovered` skips Ingresses with no `tls` section: an HTTP-only Ingress is a choice, not a missing certificate.
+- `ingress-tls-secret-shared` counts distinct hosts per namespace and secret across Ingresses, since cert-manager merges them into one certificate. `maxHosts: 0` or no params means the default of 1.
+
 ## 2026-12-11: Ingress rules (#46)
 
 - `ingress-issuer-mismatch` maps each ingress class to the cert-manager issuer its Ingresses must use, from rule params. Only mapped classes are judged, so a repo with a class nobody configured gets no noise. TLS with no issuer annotation on a mapped class is flagged too, since the certificate then never gets requested.
