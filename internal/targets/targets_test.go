@@ -338,6 +338,10 @@ func TestSymlinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "elsewhere"), filepath.Join(repo, "escape")); err != nil {
 		t.Fatal(err)
 	}
+	write(t, outside, map[string]string{"apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: planted}\nspec:\n  source: {path: overlay}\n"})
+	if err := os.Symlink(filepath.Join(outside, "apps.yaml"), filepath.Join(repo, "planted.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	write(t, repo, map[string]string{
 		"argo/apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: in}\nspec:\n  source: {path: overlay}\n" +
 			"---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: out}\nspec:\n  source: {path: escape}\n",
@@ -349,13 +353,19 @@ func TestSymlinks(t *testing.T) {
 	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
 		t.Errorf("targets = %v", got)
 	}
-	found := false
+	if len(res.Targets) != 1 || strings.Join(res.Targets[0].Applications, ",") != "in" {
+		t.Errorf("an Application in a symlinked file outside the root was read: %+v", res.Targets)
+	}
+	found, planted := false, false
 	for _, s := range res.Skipped {
 		if s.Application == "out" && strings.HasPrefix(s.Reason, "path leaves the root") {
 			found = true
 		}
+		if s.File == "planted.yaml" && s.Reason == "symlink leaves the root" {
+			planted = true
+		}
 	}
-	if !found {
+	if !found || !planted {
 		t.Errorf("skipped = %+v", res.Skipped)
 	}
 }
