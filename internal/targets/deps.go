@@ -204,6 +204,11 @@ func Select(root string, ts []Target, changed []string) []Selection {
 		if r, ok := RelTo(rootCanon, abs); ok {
 			return r
 		}
+		// A file above the root reaches a target through a ../
+		// reference; show it the same way, not as a machine path.
+		if r, err := filepath.Rel(rootCanon, abs); err == nil {
+			return filepath.ToSlash(r)
+		}
 		return filepath.ToSlash(given)
 	}
 	var out []Selection

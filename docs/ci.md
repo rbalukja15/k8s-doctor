@@ -43,7 +43,7 @@ k8s-doctor:gate:
 
 Notes:
 
-- The text log starts with one line per selected target and the changed files that selected it, then the findings per target, then a totals line. The JSON report (`--report`) is the v2 report described in [cli.md](cli.md#multi-target-report-v2); each target has `selectedBy`, and `input.changed` lists every changed file.
+- The text log starts with one line per selected target and the changed files that selected it, then the findings per target, then a totals line. The JSON report (`--report`) is the v2 report described in [cli.md](cli.md#multi-target-report-v2); each target has `selectedBy`, and `input.changed` lists every changed file under the root, plus any file above it that selected a target, as a `../` path.
 - Overlays that read files outside their own directory need `--load-restrictor none`, or a `kustomize.loadRestrictor` entry for their paths in `.k8s-doctor.yaml` ([cli.md](cli.md#targets)). Commit that config to the repository so local runs and CI agree. If merge requests can come from people you do not trust, keep the config outside the checkout and pass `--config` instead, since a merge request could otherwise add a `none` entry of its own.
 - Another CI system works the same way: pass `--diff-base <ref>` where the target branch is fetched, or give the changed files yourself with `--changed`, repeatable or `-` to read one path per line from stdin, for example `git diff --name-only origin/main...HEAD | k8s-doctor check --root . --changed -`.
 - On the default branch, run without `--diff-base` to check every target.

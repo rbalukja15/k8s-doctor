@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,9 +109,9 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		// Only files under the root are listed: one outside it (elsewhere
-		// in a monorepo) has no stable path to show, and only reaches a
-		// target through a ../ reference, which Select matches anyway.
+		// Files under the root are listed. One outside it (elsewhere in
+		// a monorepo) is listed only when it reaches a target through a
+		// ../ reference, as that relative path (below).
 		in.Changed = make([]string, 0, len(changed))
 		for _, c := range changed {
 			if r, ok := relToRoot(o.root, c); ok {
@@ -125,6 +126,14 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 				selectedBy[s.Path] = s.Because
 			}
 		}
+		for _, b := range selectedBy {
+			for _, f := range b {
+				if strings.HasPrefix(f, "../") && !slices.Contains(in.Changed, f) {
+					in.Changed = append(in.Changed, f)
+				}
+			}
+		}
+		slices.Sort(in.Changed)
 	}
 	results := checkTargets(o.root, found, build, reg, engine, ruleStatuses)
 	for i := range results {

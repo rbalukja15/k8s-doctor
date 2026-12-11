@@ -497,3 +497,31 @@ func TestTargetsMatchingNothingWarns(t *testing.T) {
 		t.Errorf("code %d, stderr %q\n%s", code, errOut, out)
 	}
 }
+
+// TestChangedAboveRoot: in a monorepo the root can be a subfolder whose
+// overlays use a base above it. A change there selects them and is listed
+// as a ../ path, not dropped and not as a machine path.
+func TestChangedAboveRoot(t *testing.T) {
+	repo := writeRepo(t)
+	root := filepath.Join(repo, "web", "tenant")
+	code, out, errOut := run("check", "--root", root, "--changed", filepath.Join(repo, "web", "base", "deployment.yaml"), "--format", "json")
+	if code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Input.Changed, []string{"../base/deployment.yaml"}) || len(r.Targets) != 3 {
+		t.Errorf("changed %v, %d targets", r.Input.Changed, len(r.Targets))
+	}
+	for _, tr := range r.Targets {
+		if !slices.Equal(tr.SelectedBy, []string{"../base/deployment.yaml"}) {
+			t.Errorf("%s selected by %v", tr.Path, tr.SelectedBy)
+		}
+	}
+	_, text, _ := run("check", "--root", root, "--changed", filepath.Join(repo, "web", "base", "deployment.yaml"), "--color", "never")
+	if !strings.Contains(text, "affected by 1 changed file") {
+		t.Errorf("header:\n%s", text)
+	}
+}
