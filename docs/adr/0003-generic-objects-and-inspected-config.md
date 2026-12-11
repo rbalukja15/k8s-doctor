@@ -43,14 +43,14 @@ Every other object a build renders, or a cluster collector lists (below), is kep
 
 ### Sanitizing rules
 
-These apply to every object, typed or generic, in both modes, at parse time, so the dropped values are never held as Go strings (as ADR-0002 already does for Secrets):
+These apply to every object, typed or generic, in both modes, before anything is stored. Rules 1 to 3 apply while decoding, so those values are never held as Go strings (as ADR-0002 already does for Secrets); the others need the value read once to decide, and drop it before the object is kept:
 
 1. Secret `data` and `stringData` are never kept. Key names stay, in manifest mode only, as today.
 2. SealedSecret `spec.encryptedData` values are never kept, only their key names. `spec.template.data`, which may hold plain values, is never kept. Nothing is ever decrypted.
 3. ConfigMap `data` and `binaryData` values are never kept, except inspected keys (below).
 4. Environment variable literal values (`env[].value`) are dropped wherever a pod template appears, typed or generic, as today.
 5. On every object, the annotation `kubectl.kubernetes.io/last-applied-configuration` and `metadata.managedFields` are dropped.
-6. In a generic object's `spec`, any string value whose map key contains, ignoring case and `_`/`-`, one of `apikey`, `token`, `password`, `secret`, `authorization`, `credential` or `privatekey` is replaced with `[REDACTED]`. This is the key list the LLM layer already redacts on, plus the last two.
+6. In a generic object's `spec`, any string value whose map key contains, ignoring case and `_`/`-`, one of `apikey`, `token`, `password`, `secret`, `authorization`, `credential` or `privatekey` is replaced with `[REDACTED]`, unless the key ends in `name` (`secretName` names an object, it is not one). This is the key list the LLM layer already redacts on, plus the last two.
 7. A few kinds are known to hold credentials in `spec` and are kept as metadata only: `KongCredential` (`configuration.konghq.com`), and any kind listed under `snapshot.metadataOnlyKinds` in the config.
 8. A generic object larger than 64 KiB after these rules is kept as metadata only, with a note, so one large CRD cannot bloat the snapshot.
 
