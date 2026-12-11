@@ -174,8 +174,8 @@ func TestRelationsNameRealRules(t *testing.T) {
 // findings on one container are; a workload-level finding joins any
 // container.
 func TestRelationsNeedOneContainer(t *testing.T) {
-	snap := &snapshot.Snapshot{Spec: snapshot.Spec{Workloads: []snapshot.Workload{workload("Deployment", "shop", "api", nil)}}}
-	api := ref("Deployment", "api")
+	snap := &snapshot.Snapshot{Spec: snapshot.Spec{Workloads: []snapshot.Workload{workload("StatefulSet", "shop", "api", nil)}}}
+	api := ref("StatefulSet", "api")
 	const c = "spec.template.spec.containers[name=%s].resources.limits.memory"
 	relations := func(fs ...rules.Finding) []string {
 		got := correlate.Groups(snap, fs)
