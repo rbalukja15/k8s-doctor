@@ -13,9 +13,9 @@ import (
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
 
-func workload(kind, ns, name string, labels map[string]string) snapshot.Workload {
+func workload(kind, name string, labels map[string]string) snapshot.Workload {
 	return snapshot.Workload{
-		Kind: kind, ObjectMeta: snapshot.ObjectMeta{Namespace: ns, Name: name},
+		Kind: kind, ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: name},
 		Template: snapshot.PodTemplate{Labels: labels},
 	}
 }
@@ -31,9 +31,9 @@ func ref(kind, name string) snapshot.ResourceRef {
 func TestGroups(t *testing.T) {
 	snap := &snapshot.Snapshot{Spec: snapshot.Spec{
 		Workloads: []snapshot.Workload{
-			workload("Deployment", "shop", "web", map[string]string{"app": "web"}),
-			workload("Deployment", "shop", "api", map[string]string{"app": "api"}),
-			workload("Deployment", "shop", "lone", map[string]string{"app": "lone"}),
+			workload("Deployment", "web", map[string]string{"app": "web"}),
+			workload("Deployment", "api", map[string]string{"app": "api"}),
+			workload("Deployment", "lone", map[string]string{"app": "lone"}),
 		},
 		PodDisruptionBudgets: []snapshot.PodDisruptionBudget{
 			{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web"}, Selector: map[string]string{"app": "web"}},
@@ -174,7 +174,7 @@ func TestRelationsNameRealRules(t *testing.T) {
 // findings on one container are; a workload-level finding joins any
 // container.
 func TestRelationsNeedOneContainer(t *testing.T) {
-	snap := &snapshot.Snapshot{Spec: snapshot.Spec{Workloads: []snapshot.Workload{workload("StatefulSet", "shop", "api", nil)}}}
+	snap := &snapshot.Snapshot{Spec: snapshot.Spec{Workloads: []snapshot.Workload{workload("StatefulSet", "api", nil)}}}
 	api := ref("StatefulSet", "api")
 	const c = "spec.template.spec.containers[name=%s].resources.limits.memory"
 	relations := func(fs ...rules.Finding) []string {
