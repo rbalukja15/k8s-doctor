@@ -25,7 +25,8 @@ import (
 const checkUsage = `Usage: k8s-doctor check [flags]
 
 Analyze one input and report findings, most severe first. Exactly one of
---snapshot, --cluster or --manifests is required.
+--snapshot, --cluster, --manifests or --root is required. --root checks
+every kustomize target of a GitOps repository and writes a v2 report.
 
 Exit codes:
   0   no findings at or above --fail-on
@@ -75,6 +76,10 @@ type checkOptions struct {
 	disable    listFlag
 	patches    bool
 	schemas    string
+	// root, targets and failOnBuildError drive a multi-target run.
+	root             string
+	targets          string
+	failOnBuildError bool
 }
 
 func check(args []string, env Env) int {
@@ -98,6 +103,9 @@ func check(args []string, env Env) int {
 	fs.Var(&o.disable, "disable-rule", "disable rules by ID (repeatable, comma-separated)")
 	fs.BoolVar(&o.patches, "patches", false, "with --manifests, suggest patches that pass the schema and re-run gates (shown, never applied)")
 	fs.StringVar(&o.schemas, "schemas", defaultSchemaDir(env), "Kubernetes JSON schema directory for --patches (make schemas; or $"+schemaDirEnv+")")
+	fs.StringVar(&o.root, "root", "", "check every kustomize target found under this repository root (see k8s-doctor targets); writes a v2 report")
+	fs.StringVar(&o.targets, "targets", "", `with --root, only targets whose path matches this pattern ("*" does not cross "/")`)
+	fs.BoolVar(&o.failOnBuildError, "fail-on-build-error", false, "with --root, exit 1 when any target fails to build")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -121,6 +129,12 @@ func check(args []string, env Env) int {
 }
 
 func runCheck(o *checkOptions, env Env) (int, error) {
+	if o.root != "" {
+		return runCheckRoot(o, env)
+	}
+	if o.targets != "" || o.failOnBuildError {
+		return 0, fmt.Errorf("%w: --targets and --fail-on-build-error need --root", errUsage)
+	}
 	failOn, err := parseFailOn(o.failOn)
 	if err != nil {
 		return 0, err
@@ -434,7 +448,12 @@ func useColor(mode string, env Env) (bool, error) {
 	}
 }
 
-func writeReportFile(rep *report.Report, path string) (err error) {
+func writeReportFile(rep *report.Report, path string) error {
+	return writeJSONFile(rep.WriteJSON, path)
+}
+
+// writeJSONFile creates path and writes a report to it with write.
+func writeJSONFile(write func(io.Writer) error, path string) (err error) {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
@@ -444,7 +463,7 @@ func writeReportFile(rep *report.Report, path string) (err error) {
 			err = cerr
 		}
 	}()
-	return rep.WriteJSON(f)
+	return write(f)
 }
 
 // checkFormat validates --format.

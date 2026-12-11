@@ -77,15 +77,31 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 		t.printf("%s\n", t.style(green, "No findings."))
 	}
 
+	t.findings(r.Groups, r.Findings, opts)
+
+	t.printf("%s\n", r.summaryLine(t))
+
+	t.notRun(r.Rules)
+	return t.w.Flush()
+}
+
+// severityWidth is the width of the longest severity label.
+func severityWidth() int {
 	width := 0
 	for _, s := range rules.Severities() {
 		width = max(width, len(s.String()))
 	}
+	return width
+}
+
+// findings prints root-cause groups, then each finding with its details.
+func (t *textWriter) findings(groups []Group, findings []Finding, opts TextOptions) {
+	width := severityWidth()
 	indent := strings.Repeat(" ", width+2)
 
-	if len(r.Groups) > 0 {
+	if len(groups) > 0 {
 		t.printf("%s\n", t.style(bold, "Root causes:"))
-		for _, g := range r.Groups {
+		for _, g := range groups {
 			label := fmt.Sprintf("%-*s", width, strings.ToUpper(g.Severity.String()))
 			t.printf("%s  %s  %s\n", t.style(severityStyle[g.Severity], label), g.Title,
 				t.style(dim, fmt.Sprintf("(%d %s)", len(g.FindingIDs), plural(len(g.FindingIDs), "finding", "findings"))))
@@ -95,7 +111,7 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 		}
 		t.printf("\n")
 	}
-	for _, f := range r.Findings {
+	for _, f := range findings {
 		label := fmt.Sprintf("%-*s", width, strings.ToUpper(f.Severity.String()))
 		t.printf("%s  %s  %s\n", t.style(severityStyle[f.Severity], label), t.style(bold, f.Resource.String()), t.style(dim, f.RuleID))
 		t.printf("%s%s\n", indent, f.Message)
@@ -116,11 +132,12 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 		}
 		t.printf("\n")
 	}
+}
 
-	t.printf("%s\n", r.summaryLine(t))
-
+// notRun lists the rules that did not run, and why.
+func (t *textWriter) notRun(statuses []RuleStatus) {
 	var notRun []RuleStatus
-	for _, rs := range r.Rules {
+	for _, rs := range statuses {
 		if rs.Status == StatusNotRun {
 			notRun = append(notRun, rs)
 		}
@@ -131,16 +148,10 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 			t.printf("  %s  %s\n", rs.ID, t.style(dim, rs.Reason))
 		}
 	}
-	return t.w.Flush()
 }
 
 func (r *Report) summaryLine(t *textWriter) string {
-	var parts []string
-	for _, s := range rules.Severities() {
-		if n := r.Summary.BySeverity[s.String()]; n > 0 {
-			parts = append(parts, t.style(severityStyle[s], fmt.Sprintf("%d %s", n, s)))
-		}
-	}
+	parts := t.severityCounts(r.Summary.BySeverity)
 	line := fmt.Sprintf("%d %s", r.Summary.Total, plural(r.Summary.Total, "finding", "findings"))
 	if len(parts) > 0 {
 		line += " (" + strings.Join(parts, ", ") + ")"
@@ -150,6 +161,17 @@ func (r *Report) summaryLine(t *textWriter) string {
 		line += fmt.Sprintf(" · %d not run", r.Summary.RulesNotRun)
 	}
 	return line
+}
+
+// severityCounts renders the non-zero counts, most severe first.
+func (t *textWriter) severityCounts(bySeverity map[string]int) []string {
+	var parts []string
+	for _, s := range rules.Severities() {
+		if n := bySeverity[s.String()]; n > 0 {
+			parts = append(parts, t.style(severityStyle[s], fmt.Sprintf("%d %s", n, s)))
+		}
+	}
+	return parts
 }
 
 func diffStyle(line string) string {

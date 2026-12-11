@@ -58,6 +58,9 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--llm` | off | Send finding context with best-effort, pattern-based redaction to the configured LLM provider. Requires an `llm.provider` in the config; otherwise the command exits with a usage error. |
 | `--patches` | off | With `--manifests`, draft a suggested patch for each finding that has a template and keep only patches that pass both gates. See [Patches](#patches). |
 | `--schemas <dir>` | `$K8S_DOCTOR_SCHEMAS` or `.cache/schemas/v1.31.0-standalone-strict` | Kubernetes JSON schemas for the patch schema gate, fetched with `make schemas`. |
+| `--root <dir>` | | Check every kustomize target of a GitOps repository and write a v2 report. See [Targets](#targets). |
+| `--targets <pattern>` | | With `--root`, only targets whose path matches. |
+| `--fail-on-build-error` | off | With `--root`, exit 1 when any target fails to build. |
 | `--no-llm` | off | Never call an LLM; explanations use deterministic rule descriptions and the report's `input.llm` is `false`. |
 
 When `.k8s-doctor.yaml` contains an `llm` block, the `openai-compatible`
@@ -122,18 +125,24 @@ Patches are only drafted in manifest mode, because a cluster or snapshot has no 
 ## Targets
 
 ```console
+$ k8s-doctor check --root ~/src/gitops
+$ k8s-doctor check --root ~/src/gitops --targets 'deployables/*/overlays/prod/tenant/*' --format json --report k8s-doctor.json
 $ k8s-doctor targets --root ~/src/gitops
 $ k8s-doctor targets --root ~/src/gitops --targets 'deployables/*/overlays/prod/tenant/*' --format json
 ```
 
-`targets` lists the directories in a GitOps repository that get deployed, which are the ones worth checking. It looks in this order:
+`check --root` checks every target of a GitOps repository in one run; `targets` only lists them, which helps when discovery finds more or less than expected. Targets are the directories that get deployed, found in this order:
 
 1. **Argo CD Applications.** Every `Application` manifest under the root (any `.yaml`, `.yml` or `.json` file, in any folder) names its targets: `spec.source.path` and each `spec.sources[].path`, relative to the root. Several Applications on one path make one target that lists all of them.
 2. **Leaf overlays.** Only when the root holds no Application at all: every kustomization that no other kustomization under the root references through `resources`, `components` or `bases`. Bases, shared layers and components are therefore not targets.
 
 Sources that are not local targets are listed under "Skipped:" with a reason instead of failing the run: a Helm chart from a chart repository (`chart`), a local directory with a `Chart.yaml` and no kustomization, a path that does not exist under the root (usually another repository), a path that leaves the root, and an Application file that mentions `argoproj.io` but does not parse. A `ref`-only source, which only supplies values files, is ignored. Hidden directories such as `.git` are not searched.
 
-`--targets` narrows the list with a pattern over the target path, in Go's `path.Match` syntax: `*` matches within one path segment and does not cross `/`. `--format json` prints `root`, `targets` (each with `path`, `source` `argocd` or `leaf`, and `applications`) and `skipped`. Checking every target in one run (`check --root`) comes with the per-target report (#41).
+`--targets` narrows the list with a pattern over the target path, in Go's `path.Match` syntax: `*` matches within one path segment and does not cross `/`. `targets --format json` prints `root`, `targets` (each with `path`, `source` `argocd` or `leaf`, and `applications`) and `skipped`.
+
+`check --root` builds each target on its own, up to four at a time, and runs every enabled rule on it. A target that fails to build is reported with status `build-failed` and the kustomize error, and every other target is still checked; the run fails on it (exit 1) only with `--fail-on-build-error`. Skipped sources appear as targets with status `skipped`. Text output has one line per target (`ok` with its finding count and worst severity, `build-failed` with the error on one line, or `skipped` with the reason), then each target's root causes and findings, then a totals line. `--fail-on` applies to the worst finding across all targets. Finding IDs include the target path, so the same problem in two tenants has two IDs.
+
+`--root` writes the v2 report ([below](#multi-target-report-v2)); single-input runs keep writing v1. It supports `--format text` and `json`, `--report`, `--config`, `--enable-rule`, `--disable-rule`, `--fail-on`, `--color` and `--explain`; HTML, `--llm` and `--patches` are single-input for now.
 
 ## Drift
 
@@ -151,7 +160,7 @@ It takes `--base` and `--target` (both required), plus `--config`, `--format`, `
 | Code | Meaning |
 |---|---|
 | 0 | No findings at or above `--fail-on`. |
-| 1 | Error: unreadable input or config, unknown rule ID, failed write. |
+| 1 | Error: unreadable input or config, unknown rule ID, failed write; with `--root --fail-on-build-error`, a target that failed to build. |
 | 2 | Usage error: bad flag value, no input or more than one. |
 | 10, 11, 12, 13 | Findings at or above `--fail-on`; the worst is low, medium, high or critical. |
 
@@ -188,3 +197,14 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 | `findings` | Most severe first. Each has its stable `id`, `ruleId`, `severity`, `resource`, `fieldPath`, `message`, `evidence`, `category` and an `explanation` with `source` `rule` or `llm`. With `--patches`, a finding may also have a `patch` ([Patches](#patches)). |
 | `groups` | Root-cause groups, most severe first, each with a stable `id` (`G-` plus a hash of the workload), a `title`, the `severity` of its worst finding, its `findingIds` and, with `--llm`, a `narrative`. See [Root causes](#root-causes). |
 | `rules` | Every registered rule with its effective severity and `status` `run` or `not-run`, with a `reason` when not run. |
+
+### Multi-target report (v2)
+
+`check --root --format json` writes `schemaVersion` `"v2"`, validated by [`internal/report/schema/report.v2.json`](../internal/report/schema/report.v2.json), which `k8s-doctor schema v2` prints. Findings, groups and rules have exactly the v1 shape; a test keeps the shared definitions identical.
+
+| Field | Contents |
+|---|---|
+| `schemaVersion`, `tool`, `generatedAt`, `rules` | As in v1. |
+| `input` | Mode (`manifest`), `root` as given, the `--targets` `filter` if any, and whether the LLM was used. |
+| `summary` | Number of `targets`, `byStatus` counts for `ok`, `build-failed` and `skipped`, then the v1 totals across all targets: `total`, `bySeverity`, `worst`, `rulesRun`, `rulesNotRun`. |
+| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (#40) and its own `findings` and `groups`. Only an `ok` target has findings. |
