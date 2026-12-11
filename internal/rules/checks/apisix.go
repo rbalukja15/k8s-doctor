@@ -38,6 +38,19 @@ func apisixConfigs(s *snapshot.Snapshot, keys []string) []apisixSource {
 	return out
 }
 
+// routeSegment names route i in a field path: routes[id=<key>], or
+// routes[<index>] when another route has the same key (routes without id
+// or name often share a URI).
+func routeSegment(routes []apisix.Route, i int) string {
+	key := routes[i].Key()
+	for j := range routes {
+		if j != i && routes[j].Key() == key {
+			return fmt.Sprintf("routes[%d]", i)
+		}
+	}
+	return "routes[id=" + key + "]"
+}
+
 func (src apisixSource) ref() snapshot.ResourceRef {
 	return snapshot.ResourceRef{Kind: "ConfigMap", Namespace: src.value.Namespace, Name: src.value.ConfigMap}
 }
@@ -122,10 +135,6 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			})
 			continue
 		}
-		keys := map[string]int{}
-		for i := range src.config.Routes {
-			keys[src.config.Routes[i].Key()]++
-		}
 		for i := range src.config.Routes {
 			route := &src.config.Routes[i]
 			raw, ok := src.config.Plugins(route)[r.params.AuthzPlugin]
@@ -143,15 +152,9 @@ func (r mutationRouteUnscoped) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			if len(missing) == 0 {
 				continue
 			}
-			// Routes without id or name often share a URI; the index keeps
-			// their findings apart.
-			seg := fmt.Sprintf("routes[%d]", i)
-			if keys[route.Key()] == 1 {
-				seg = "routes[id=" + route.Key() + "]"
-			}
 			out = append(out, rules.Finding{
 				Resource:  src.ref(),
-				FieldPath: field + "." + seg + ".plugins." + r.params.AuthzPlugin + "." + r.params.PermissionsField,
+				FieldPath: field + "." + routeSegment(src.config.Routes, i) + ".plugins." + r.params.AuthzPlugin + "." + r.params.PermissionsField,
 				Message: "APISIX route " + route.Key() + " (" + strings.Join(route.Paths(), ", ") + ") accepts " +
 					strings.Join(missing, ", ") + " but " + r.params.AuthzPlugin + " grants no permission for it",
 				Evidence: map[string]string{

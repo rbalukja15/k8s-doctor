@@ -1,0 +1,49 @@
+# Every in-cluster spelling of existing Services; a two-label public host
+# (example.com is not a namespace); an external host; a value that is not
+# a URL; one filled from a Secret, which is never guessed; and localhost
+# and loopback sidecar addresses; and a non-HTTP backing service URL.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: shop}
+data:
+  CATALOG_SERVICE_URL: http://catalog:8080
+  CATALOG_FQDN_URL: http://catalog.shop.svc.cluster.local:8080
+  KEYCLOAK_URL: http://keycloak.auth/realms/shop
+  KEYCLOAK_SVC_URL: http://keycloak.auth.svc:8080
+  DOCS_URL: https://example.com/docs
+  PAYMENTS_URL: https://api.payments.example.net
+  NOT_A_URL: catalgo
+  DB_URL: ${DB_URL}
+  SIDECAR_URL: http://localhost:9000
+  REDIS_URL: redis://cache:6379
+  LOOPBACK_URL: http://[::1]:9001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gateway, namespace: shop}
+spec:
+  selector: {matchLabels: {app: gateway}}
+  template:
+    metadata: {labels: {app: gateway}}
+    spec:
+      containers:
+        - name: gateway
+          image: registry.example.com/gateway:1.0
+          envFrom: [{configMapRef: {name: gateway}}]
+          env:
+            - name: DB_URL
+              valueFrom: {secretKeyRef: {name: gateway-db, key: url}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalog, namespace: shop}
+spec:
+  selector: {app: catalog}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: auth}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8080}]

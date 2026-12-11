@@ -1,0 +1,5 @@
+description: "In-cluster upstreams only, including one whose Service is missing."
+kind: near-miss
+rules:
+  - upstream-unverified
+findings: []

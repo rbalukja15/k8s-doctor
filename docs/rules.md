@@ -32,6 +32,9 @@ Run `k8s-doctor rules` for the list built into your binary.
 | `ingress-tls-secret-shared` | ingress | low | manifest | One `secretName` in a namespace covering more distinct hosts than `params.maxHosts` (default 1), across every Ingress that uses it. Reported once, on the first of those Ingresses, with the hosts and Ingresses as evidence. |
 | `secret-ref-missing` | hygiene | high | manifest | A Secret named by an env `secretKeyRef`, an `envFrom` `secretRef`, a secret or projected volume, `imagePullSecrets` or an Ingress `tls[].secretName` that is neither a Secret nor a SealedSecret's Secret (its template name, else its own name) in the same namespace of the output. Optional references are skipped. TLS secrets of an Ingress with a cert-manager issuer annotation count as present, wherever they are used. Names created at runtime go in `params.runtimeSecrets` (glob patterns). Manifest mode only, since a cluster snapshot may leave Secrets out. |
 | `apisix-mutation-route-unscoped` | gateway | high | manifest | An APISIX route, read from an inspected `apisix.yaml` ConfigMap key, that accepts POST, PUT, PATCH or DELETE (explicitly, or by listing no methods) and uses `params.authzPlugin`, while no permission in the plugin's `permissions` names a scope for that method: `orders#GET` alone lets readers write. A permission without a scope covers every method. Plugins from `plugin_config_id` count; plugins from `service_id` are not followed, and a plugin with no permissions list (`lazy_load_paths`) is not judged. If no inspected key matches `configKeys`, the rule checks nothing, so list the key in `inspect.configMapKeys`. An `apisix.yaml` that does not parse is a finding on its ConfigMap. Needs params, and the key in `inspect.configMapKeys`. |
+| `upstream-service-missing` | gateway | high | manifest | A gateway upstream, from an inspected `*_URL` value or an APISIX upstream node, whose host names a Service that is not in the output: a short name (the config's namespace), `svc.ns` when `ns` is a namespace in the output, or `svc.ns.svc[.cluster.local]`. Placeholders are filled from the inspected section first. |
+| `upstream-unverified` | gateway | low | manifest | A gateway upstream the output cannot confirm: an external host, or an address with a placeholder filled from a Secret (never read) or from an unknown source. An inventory to check by hand, so low; disable it if it is noise. |
+| `gateway-internal-https` | gateway | medium | manifest | An `https://` upstream whose host `params.inClusterHosts` maps to an in-cluster Service: the call leaves and re-enters the cluster, and gateway images often do not trust public CAs. Suggests `http://svc.ns`. Needs params. |
 
 ## Configuring rules
 
@@ -101,6 +104,18 @@ rules:
       permissionsField: permissions   # default
       scopeSeparator: "#"             # default
       configKeys: [apisix.yaml]       # default
+```
+
+The upstream rules read the same inspected values. `urlKeys` (default `[*_URL]`) and `apisixKeys` (default `[apisix.yaml]`) choose the keys, on any of the three rules; `gateway-internal-https` also needs its host map:
+
+```yaml
+inspect:
+  configMapKeys: ["*_URL", apisix.yaml]
+rules:
+  gateway-internal-https:
+    params:
+      inClusterHosts:
+        - {host: auth.example.com, service: keycloak.auth}
 ```
 
 The ingress rules run in manifest mode only for now; the cluster collector does not list Ingresses or Kong plugins yet (#43).

@@ -1,0 +1,29 @@
+# The gateway reaches Keycloak through its public HTTPS host, in a URL
+# value and in an APISIX https upstream.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: shop}
+data:
+  OIDC_ISSUER_URL: https://Auth.example.com/realms/shop
+  apisix.yaml: |
+    routes:
+      - id: login
+        uri: /login
+        upstream:
+          scheme: https
+          nodes: [{host: auth.example.com, port: 443, weight: 1}]
+    #END
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalog, namespace: shop}
+spec:
+  selector: {app: catalog}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: auth}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8080}]

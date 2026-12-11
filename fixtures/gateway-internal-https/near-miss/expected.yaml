@@ -1,0 +1,5 @@
+description: "The in-cluster URL, plain http to the listed public host, an unlisted https host, and an APISIX upstream with the default http scheme."
+kind: near-miss
+rules:
+  - gateway-internal-https
+findings: []

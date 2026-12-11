@@ -1,0 +1,11 @@
+description: "A URL value and an APISIX https upstream that reach Keycloak through its public host."
+kind: positive
+rules:
+  - gateway-internal-https
+findings:
+  - rule: gateway-internal-https
+    resource: ConfigMap/shop/gateway
+    field: data[OIDC_ISSUER_URL]
+  - rule: gateway-internal-https
+    resource: ConfigMap/shop/gateway
+    field: data[apisix.yaml].routes[id=login].upstream.nodes[auth.example.com:443]
