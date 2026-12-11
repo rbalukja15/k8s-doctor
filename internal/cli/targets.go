@@ -63,6 +63,7 @@ func targetsCmd(args []string, env Env) int {
 		enc := json.NewEncoder(env.Stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
+			fmt.Fprintln(env.Stderr, "targets:", err)
 			return ExitError
 		}
 		return ExitOK
@@ -77,6 +78,7 @@ func targetsCmd(args []string, env Env) int {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", t.Path, t.Source, apps)
 	}
 	if err := tw.Flush(); err != nil {
+		fmt.Fprintln(env.Stderr, "targets:", err)
 		return ExitError
 	}
 	if len(res.Targets) == 0 {

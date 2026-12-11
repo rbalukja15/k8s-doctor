@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -389,6 +390,38 @@ func TestSymlinks(t *testing.T) {
 	}
 	if !found || !planted {
 		t.Errorf("skipped = %+v", res.Skipped)
+	}
+}
+
+// TestSymlinkedKustomizationFile: a kustomization file that links out of
+// the root is not read, in leaf mode or through an Application.
+func TestSymlinkedKustomizationFile(t *testing.T) {
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"kustomization.yaml": kustomization})
+	root := t.TempDir()
+	write(t, root, map[string]string{"overlay/kustomization.yaml": kustomization, "linked/deployment.yaml": "kind: Deployment\n"})
+	if err := os.Symlink(filepath.Join(outside, "kustomization.yaml"), filepath.Join(root, "linked", "kustomization.yaml")); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
+		t.Errorf("leaf targets = %v", got)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Path != "linked" || res.Skipped[0].Reason != "symlink leaves the root" {
+		t.Errorf("leaf skipped = %+v", res.Skipped)
+	}
+
+	write(t, root, map[string]string{"apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: linked}\nspec:\n  source: {path: linked}\n"})
+	if res, err = targets.Discover(root); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Targets) != 0 || !slices.ContainsFunc(res.Skipped, func(s targets.Skipped) bool {
+		return s.Application == "linked" && strings.HasPrefix(s.Reason, "kustomization file leaves the root")
+	}) {
+		t.Errorf("argo: targets %+v, skipped %+v", res.Targets, res.Skipped)
 	}
 }
 
