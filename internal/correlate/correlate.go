@@ -8,6 +8,7 @@ package correlate
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -113,6 +114,7 @@ func Groups(snap *snapshot.Snapshot, findings []rules.Finding) []Group {
 		}
 		g := Group{ID: groupID(s), Subject: s}
 		ruleSeverity := map[string]rules.Severity{}
+		ruleContainers := map[string]map[string]bool{}
 		worstRule := ""
 		for _, f := range fs {
 			g.FindingIDs = append(g.FindingIDs, f.ID)
@@ -120,9 +122,13 @@ func Groups(snap *snapshot.Snapshot, findings []rules.Finding) []Group {
 				g.Severity, worstRule = f.Severity, f.RuleID
 			}
 			ruleSeverity[f.RuleID] = max(ruleSeverity[f.RuleID], f.Severity)
+			if ruleContainers[f.RuleID] == nil {
+				ruleContainers[f.RuleID] = map[string]bool{}
+			}
+			ruleContainers[f.RuleID][containerOf(f.FieldPath)] = true
 		}
 		for _, r := range Relations {
-			if !allIn(r.Rules, ruleSeverity) {
+			if !allIn(r.Rules, ruleSeverity) || !sameContainer(r.Rules, ruleContainers) {
 				continue
 			}
 			g.Relations = append(g.Relations, r.ID)
@@ -184,6 +190,47 @@ func matches(selector, labels map[string]string) bool {
 		}
 	}
 	return true
+}
+
+var containerPattern = regexp.MustCompile(`(?:initContainers|containers)\[name=([^\]]+)\]`)
+
+// containerOf returns the container a field path is about, or "" for a
+// finding about the workload as a whole.
+func containerOf(fieldPath string) string {
+	if m := containerPattern.FindStringSubmatch(fieldPath); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// sameContainer reports whether the relation's rules can be about one
+// container: some container has a finding from every rule, where a
+// workload-level finding counts for every container. An OOM kill in one
+// container and a missing limit in another are not one cause.
+func sameContainer(ids []string, byRule map[string]map[string]bool) bool {
+	candidates := map[string]bool{}
+	for _, id := range ids {
+		for c := range byRule[id] {
+			candidates[c] = true
+		}
+	}
+	for c := range candidates {
+		ok := true
+		for _, id := range ids {
+			if !byRule[id][c] && !byRule[id][""] && c != "" {
+				ok = false
+				break
+			}
+			if c == "" && !byRule[id][""] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 func allIn(ids []string, set map[string]rules.Severity) bool {
