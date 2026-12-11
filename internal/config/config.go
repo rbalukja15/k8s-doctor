@@ -3,6 +3,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,6 +43,9 @@ type RuleConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// Severity replaces the rule's default severity when set.
 	Severity string `json:"severity,omitempty"`
+	// Params holds the rule's own settings, as JSON. Only rules that take
+	// params accept it; the rule engine decodes it strictly.
+	Params json.RawMessage `json:"params,omitempty"`
 }
 
 // Drift configures overlay-drift detection.

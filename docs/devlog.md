@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Rule parameters (#45)
+
+- Rules that need user values implement `rules.ParamRule`: a typed params struct, `WithParams` returning a configured copy, and a YAML example. The registry keeps the unconfigured rule; the engine configures each one once per run.
+- The engine decodes `rules.<id>.params` with unknown fields disallowed and rewrites `encoding/json` errors into config terms (`unknown key "nmes"`, `limit: must be an integer, not string`), prefixed with the rule ID.
+- A rule that cannot run without params says so through `ErrParamsRequired` and is reported once under "not run". A disabled rule is never asked for params.
+- `k8s-doctor rules` gets a PARAMS column and, for each rule with params, its fields (from `json` names and `doc` struct tags) and an example config block.
+
 ## 2026-12-07: LLM explanations with a faithfulness check
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.

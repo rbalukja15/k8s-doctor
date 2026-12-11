@@ -69,3 +69,13 @@ func TestLoadDefault(t *testing.T) {
 		t.Fatalf("config file not loaded: %+v, %v", c, err)
 	}
 }
+
+func TestParseKeepsRuleParams(t *testing.T) {
+	c, err := config.Parse([]byte("rules:\n  some-rule:\n    params:\n      hosts: [a.example.com]\n      max: 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(c.Rules["some-rule"].Params); got != `{"hosts":["a.example.com"],"max":2}` {
+		t.Errorf("params %s", got)
+	}
+}
