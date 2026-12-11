@@ -150,8 +150,7 @@ func readOverlay(dir, kfile string) (*snapshot.Overlay, error) {
 
 // buildMu serializes kustomize builds. kustomize keeps its OpenAPI schema
 // in package globals that it fills lazily, with no locking, so two builds
-// at once race (go test -race shows it on check --root). Rule evaluation
-// still runs in parallel.
+// at once race (go test -race shows it on check --root).
 var buildMu sync.Mutex
 
 func buildKustomization(dir string) ([][]byte, error) {
