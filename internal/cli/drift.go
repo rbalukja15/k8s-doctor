@@ -129,7 +129,7 @@ func runDrift(o *driftOptions, env Env) (int, error) {
 	}
 	rep := report.BuildDrift(base, target, findings, report.Options{Version: version.Version, Now: time.Now()})
 	if o.reportPath != "" {
-		if err := writeReportFile(rep, o.reportPath); err != nil {
+		if err := writeJSONFile(rep.WriteJSON, o.reportPath); err != nil {
 			return 0, err
 		}
 	}

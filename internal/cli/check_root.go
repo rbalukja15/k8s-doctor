@@ -77,11 +77,6 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
 	}
-	if o.targets != "" && len(found) == 0 && len(disc.Targets) > 0 {
-		// A typo here would otherwise check nothing and pass.
-		fmt.Fprintf(env.Stderr, "warning: --targets %q matches none of the %d targets (\"*\" does not cross \"/\"); run k8s-doctor targets --root %s to list them\n",
-			o.targets, len(disc.Targets), o.root)
-	}
 
 	// Rule statuses depend on the config and the mode, so an empty
 	// manifest snapshot gives the list for the run. A rule that fails on
@@ -101,6 +96,11 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		if tr := skippedResult(s); targets.Match(o.targets, tr.Path) {
 			results = append(results, tr)
 		}
+	}
+	if o.targets != "" && len(results) == 0 && len(disc.Targets)+len(disc.Skipped) > 0 {
+		// A typo here would otherwise check nothing and pass.
+		fmt.Fprintf(env.Stderr, "warning: --targets %q matches none of the %d targets (\"*\" does not cross \"/\"); run k8s-doctor targets --root %s to list them\n",
+			o.targets, len(disc.Targets), o.root)
 	}
 
 	rep := report.NewMulti(version.Version, time.Now(),

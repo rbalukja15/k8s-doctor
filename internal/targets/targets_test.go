@@ -226,6 +226,7 @@ func TestFilter(t *testing.T) {
 		"d/*/overlays/prod/tenant/*": {"d/web/overlays/prod/tenant/acme", "d/web/overlays/prod/tenant/globex"},
 		"*/staging":                  {},
 		"d/web/overlays/staging/":    {"d/web/overlays/staging"},
+		"./d/web/overlays/staging":   {"d/web/overlays/staging"},
 	} {
 		got, err := targets.Filter(ts, glob)
 		if err != nil {
@@ -284,6 +285,27 @@ func TestBrokenKustomizationIsSkipped(t *testing.T) {
 	res.Skipped[0].Reason = ""
 	if res.Skipped[0] != want {
 		t.Errorf("skipped = %+v", res.Skipped[0])
+	}
+}
+
+// TestBrokenOverlayWarnsAboutItsBase: the base of an overlay that does not
+// parse looks unreferenced, so it is listed; the skip reason says why the
+// list may be wrong.
+func TestBrokenOverlayWarnsAboutItsBase(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"base/kustomization.yaml":          kustomization,
+		"overlays/prod/kustomization.yaml": "resources: [../../base\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"base"}) {
+		t.Errorf("targets = %v", got)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Path != "overlays/prod" || !strings.Contains(res.Skipped[0].Reason, "some of them may be listed as targets") {
+		t.Errorf("skipped = %+v", res.Skipped)
 	}
 }
 
