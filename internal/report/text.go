@@ -81,7 +81,7 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 
 	for _, f := range r.Findings {
 		if f.Patch != nil {
-			t.printf("%s\n\n", t.style(dim, "Patches are diffs of the rendered objects, not of your files: carry them over by hand (in a kustomize repo, into the base or overlay)."))
+			t.printf("%s\n\n", t.style(dim, "Patches are diffs of the rendered objects, not of your files: carry them over by hand (in a kustomize repo, into the base or overlay). Each patch is drafted and checked on its own, so two patches on one object can overlap."))
 			break
 		}
 	}
