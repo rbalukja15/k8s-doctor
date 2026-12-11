@@ -89,7 +89,13 @@ func (i *inputOptions) collectContext(name string) (*snapshot.Snapshot, error) {
 	case r := <-done:
 		return r.snap, r.err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		// Both may be ready at once; a finished read wins.
+		select {
+		case r := <-done:
+			return r.snap, r.err
+		default:
+			return nil, ctx.Err()
+		}
 	}
 }
 
