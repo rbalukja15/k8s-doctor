@@ -430,6 +430,10 @@
           "type": "string",
           "description": "The deepest failing kustomization this target includes, when that is what broke its build."
         },
+        "causeError": {
+          "type": "string",
+          "description": "The build error of the causedBy kustomization on its own. error keeps the target's own build error."
+        },
         "notRun": {
           "type": "array",
           "description": "Rules that did not run on this target although they ran for the run as a whole, for example a rule that failed on its objects.",

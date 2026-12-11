@@ -2,6 +2,11 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Load restrictor and the broken child
+
+- `--load-restrictor none` maps to kustomize's `LoadRestrictionsNone`; the config can set it per target path, and the most specific use (the initech tenant reading a shared patch) needs only that one entry. It applies to `--manifests`, `--root` and `drift` alike, so the same overlay builds the same way everywhere.
+- To name the tenant that breaks a parent overlay, the failing target's included directories are built one by one and the first failure is followed down. Components are not followed at all: a component may not build without the parent it patches, and would then be blamed for someone else's missing file.
+
 ## 2026-12-11: Checking a whole repository
 
 - `check --root` builds each target on its own, and a broken overlay becomes a `build-failed` result instead of ending the run. On the GitOps fixture the initech tenant fails (it needs `LoadRestrictionsNone`) and the other three are still checked.

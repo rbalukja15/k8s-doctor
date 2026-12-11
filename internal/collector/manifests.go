@@ -23,6 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/api/types"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 	"sigs.k8s.io/yaml"
 
@@ -43,6 +44,40 @@ var kustomizationFiles = []string{"kustomization.yaml", "kustomization.yml", "Ku
 // Objects of kinds the snapshot does not model are ignored. Secret values
 // are discarded while parsing and never reach the snapshot.
 func Manifests(dir string) (*snapshot.Snapshot, error) {
+	return ManifestsWith(dir, ManifestOptions{})
+}
+
+// Load restrictor values, as kustomize's --load-restrictor names them in
+// short.
+const (
+	// LoadRootOnly lets a kustomization read files only in or below its
+	// own directory. It is kustomize's default.
+	LoadRootOnly = "rootOnly"
+	// LoadNone lets a kustomization read files anywhere, as
+	// --load-restrictor=LoadRestrictionsNone does.
+	LoadNone = "none"
+)
+
+// ParseLoadRestrictor accepts rootOnly or none, and kustomize's long names
+// LoadRestrictionsRootOnly and LoadRestrictionsNone. "" means rootOnly.
+func ParseLoadRestrictor(v string) (string, error) {
+	switch v {
+	case "", LoadRootOnly, "LoadRestrictionsRootOnly":
+		return LoadRootOnly, nil
+	case LoadNone, "LoadRestrictionsNone":
+		return LoadNone, nil
+	}
+	return "", fmt.Errorf("load restrictor must be rootOnly or none, got %q", v)
+}
+
+// ManifestOptions tune how a kustomization is built.
+type ManifestOptions struct {
+	// LoadRestrictor is LoadRootOnly (the default when empty) or LoadNone.
+	LoadRestrictor string
+}
+
+// ManifestsWith is Manifests with build options.
+func ManifestsWith(dir string, opts ManifestOptions) (*snapshot.Snapshot, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
@@ -63,7 +98,7 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 		}
 		snap.Source.Overlay = overlay
 	}
-	docs, err := Documents(dir)
+	docs, err := DocumentsWith(dir, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -94,8 +129,13 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 // dir holds a kustomization, otherwise every manifest file. Patch drafting
 // (#18) edits these and rebuilds a spec with Spec.
 func Documents(dir string) ([][]byte, error) {
+	return DocumentsWith(dir, ManifestOptions{})
+}
+
+// DocumentsWith is Documents with build options.
+func DocumentsWith(dir string, opts ManifestOptions) ([][]byte, error) {
 	if KustomizationFile(dir) != "" {
-		return buildKustomization(dir)
+		return buildKustomization(dir, opts)
 	}
 	return readPlainDir(dir)
 }
@@ -153,8 +193,16 @@ func readOverlay(dir, kfile string) (*snapshot.Overlay, error) {
 // at once race (go test -race shows it on check --root).
 var buildMu sync.Mutex
 
-func buildKustomization(dir string) ([][]byte, error) {
-	k := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
+func buildKustomization(dir string, opts ManifestOptions) ([][]byte, error) {
+	lr, err := ParseLoadRestrictor(opts.LoadRestrictor)
+	if err != nil {
+		return nil, err
+	}
+	kopts := krusty.MakeDefaultOptions()
+	if lr == LoadNone {
+		kopts.LoadRestrictions = types.LoadRestrictionsNone
+	}
+	k := krusty.MakeKustomizer(kopts)
 	out, err := func() ([]byte, error) {
 		buildMu.Lock()
 		defer buildMu.Unlock()

@@ -47,10 +47,11 @@ func TestDiscoverApplications(t *testing.T) {
 	}
 }
 
-// copyTree copies dir into a temp dir, leaving out the top-level entries in
-// skip.
-func copyTree(t *testing.T, dir string, skip ...string) string {
+// copyGitops copies the GitOps fixture into a temp dir, leaving out the
+// top-level entries in skip.
+func copyGitops(t *testing.T, skip ...string) string {
 	t.Helper()
+	dir := gitops
 	dst := t.TempDir()
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -81,7 +82,7 @@ func copyTree(t *testing.T, dir string, skip ...string) string {
 // discovery returns the leaf overlays, not the bases, the prod layer the
 // tenants build on, or the components.
 func TestDiscoverLeaves(t *testing.T) {
-	res, err := targets.Discover(copyTree(t, gitops, "applications"))
+	res, err := targets.Discover(copyGitops(t, "applications"))
 	if err != nil {
 		t.Fatal(err)
 	}

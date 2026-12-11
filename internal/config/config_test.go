@@ -69,3 +69,38 @@ func TestLoadDefault(t *testing.T) {
 		t.Fatalf("config file not loaded: %+v, %v", c, err)
 	}
 }
+
+func TestKustomizeLoadRestrictor(t *testing.T) {
+	c, err := config.Parse([]byte(`
+kustomize:
+  loadRestrictor:
+    - path: "deployables/*/overlays/*/tenant/initech"
+      value: rootOnly
+    - path: "deployables/*/overlays/*/tenant/*"
+      value: LoadRestrictionsNone
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for target, want := range map[string]string{
+		"deployables/web/overlays/prod/tenant/acme":    "none",
+		"deployables/web/overlays/prod/tenant/initech": "rootOnly",
+		"deployables/web/overlays/staging":             "",
+	} {
+		got, ok := c.Kustomize.LoadRestrictorFor(target)
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: %q, %v; want %q", target, got, ok, want)
+		}
+	}
+	for name, raw := range map[string]string{
+		"bad value":   "kustomize:\n  loadRestrictor:\n    - {path: a, value: sometimes}\n",
+		"no value":    "kustomize:\n  loadRestrictor:\n    - {path: a}\n",
+		"no path":     "kustomize:\n  loadRestrictor:\n    - {value: none}\n",
+		"bad pattern": "kustomize:\n  loadRestrictor:\n    - {path: \"[a-\", value: none}\n",
+		"unknown key": "kustomize:\n  loadRestrictors: []\n",
+	} {
+		if _, err := config.Parse([]byte(raw)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

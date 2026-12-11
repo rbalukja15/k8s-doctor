@@ -38,6 +38,7 @@ type driftOptions struct {
 	failOn       string
 	color        string
 	explain      bool
+	loadRestrict string
 }
 
 func driftCmd(args []string, env Env) int {
@@ -56,6 +57,7 @@ func driftCmd(args []string, env Env) int {
 	fs.StringVar(&o.failOn, "fail-on", "medium", "lowest severity that makes the exit code non-zero: critical, high, medium, low or none")
 	fs.StringVar(&o.color, "color", "auto", "colorize text output: auto, always or never (NO_COLOR is honored)")
 	fs.BoolVar(&o.explain, "explain", false, "print each finding's explanation in text output")
+	fs.StringVar(&o.loadRestrict, "load-restrictor", collector.LoadRootOnly, "kustomize load restrictor for both overlays: rootOnly or none")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -108,11 +110,16 @@ func runDrift(o *driftOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	base, err := collector.Manifests(o.base)
+	lr, err := collector.ParseLoadRestrictor(o.loadRestrict)
+	if err != nil {
+		return 0, fmt.Errorf("%w: --load-restrictor: %w", errUsage, err)
+	}
+	build := collector.ManifestOptions{LoadRestrictor: lr}
+	base, err := collector.ManifestsWith(o.base, build)
 	if err != nil {
 		return 0, err
 	}
-	target, err := collector.Manifests(o.target)
+	target, err := collector.ManifestsWith(o.target, build)
 	if err != nil {
 		return 0, err
 	}

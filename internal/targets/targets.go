@@ -405,8 +405,10 @@ func isKustomization(dir string) bool { return collector.KustomizationFile(dir) 
 // refs is what discovery needs from a kustomization.
 type refs struct {
 	Component bool
-	// Refs are the resources, components and bases entries.
+	// Refs are the resources, bases and components entries.
 	Refs []string
+	// Includes are the resources and bases entries, which Cause follows.
+	Includes []string
 }
 
 func readRefs(dir string) (refs, error) {
@@ -426,7 +428,8 @@ func readRefs(dir string) (refs, error) {
 	}
 	return refs{
 		Component: k.Kind == "Component",
-		Refs:      slices.Concat(k.Resources, k.Components, k.Bases),
+		Refs:      slices.Concat(k.Resources, k.Bases, k.Components),
+		Includes:  slices.Concat(k.Resources, k.Bases),
 	}, nil
 }
 

@@ -57,3 +57,20 @@ func TestPatchesFlagErrors(t *testing.T) {
 		t.Errorf("missing schemas: code %d, stderr %q", code, errOut)
 	}
 }
+
+// TestPatchesLoadRestrictor: --patches builds the overlay again for its
+// documents, with the same --load-restrictor as the check.
+func TestPatchesLoadRestrictor(t *testing.T) {
+	schemas := "../../.cache/schemas/v1.31.0-standalone-strict"
+	if _, err := os.Stat(schemas); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("schemas missing in CI: %v", err)
+		}
+		t.Skip("Kubernetes schemas not fetched; run make schemas")
+	}
+	initech := gitopsRoot + "/deployables/webshop/overlays/prod/tenant/initech"
+	code, _, errOut := run("check", "--manifests", initech, "--patches", "--schemas", schemas, "--load-restrictor", "none")
+	if code == cli.ExitError || code == cli.ExitUsage || strings.Contains(errOut, "kustomize build") {
+		t.Errorf("code %d, stderr %q", code, errOut)
+	}
+}
