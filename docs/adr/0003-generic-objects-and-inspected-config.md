@@ -1,6 +1,6 @@
 # ADR-0003: Generic objects and opt-in config values in the snapshot
 
-- **Status:** Accepted
+- **Status:** Proposed (accepted when merged)
 - **Date:** 2026-12-11
 - **Issue:** #42. Implemented by #43 (models and generic objects) and #44 (inspected config). Amends [ADR-0002](0002-collector-and-snapshot.md).
 
