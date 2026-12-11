@@ -87,11 +87,14 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 		filled, unresolved := fill(v, v.Value)
 		u := upstream{source: v, field: "data[" + v.Key + "]", written: v.Value, unresolved: unresolved}
 		if unresolved == "" {
-			if parsed, err := url.Parse(strings.TrimSpace(filled)); err == nil && parsed.Host != "" {
-				u.scheme, u.host = parsed.Scheme, strings.ToLower(parsed.Hostname())
-			} else {
+			parsed, err := url.Parse(strings.TrimSpace(filled))
+			if err != nil || parsed.Host == "" {
 				continue // not a URL: nothing to check
 			}
+			if sc := strings.ToLower(parsed.Scheme); sc != "http" && sc != "https" {
+				continue // redis://, postgres://: a backing service, not a gateway upstream
+			}
+			u.scheme, u.host = parsed.Scheme, strings.ToLower(parsed.Hostname())
 		}
 		out = append(out, u)
 	}
@@ -204,12 +207,28 @@ func (r upstreamRule) ParamsExample() string {
 	return "urlKeys: [\"*_URL\", \"*_ENDPOINT\"]\napisixKeys: [apisix.yaml]\n"
 }
 
-func (r upstreamRule) configure(p any) upstreamRule {
+func (r upstreamRule) configure(p any) (upstreamRule, error) {
 	if p != nil {
 		r.src = *p.(*upstreamSources)
 	}
 	r.src.defaults()
-	return r
+	return r, r.src.validate()
+}
+
+// validate rejects a bad glob, which would otherwise match nothing and
+// turn the rule off without a sign.
+func (u *upstreamSources) validate() error {
+	for _, set := range []struct {
+		name string
+		keys []string
+	}{{"urlKeys", u.URLKeys}, {"apisixKeys", u.APISIXKeys}} {
+		for i, k := range set.keys {
+			if _, err := path.Match(k, ""); err != nil {
+				return fmt.Errorf("params: %s[%d]: bad pattern %q", set.name, i, k)
+			}
+		}
+	}
+	return nil
 }
 
 // upstreamServiceMissing flags an in-cluster upstream host with no Service.
@@ -231,7 +250,8 @@ func newUpstreamServiceMissing() rules.Rule {
 }
 
 func (r upstreamServiceMissing) WithParams(p any) (rules.Rule, error) {
-	return upstreamServiceMissing{r.configure(p)}, nil
+	c, err := r.configure(p)
+	return upstreamServiceMissing{c}, err
 }
 
 func (r upstreamServiceMissing) Evaluate(s *snapshot.Snapshot) []rules.Finding {
@@ -279,7 +299,8 @@ func newUpstreamUnverified() rules.Rule {
 }
 
 func (r upstreamUnverified) WithParams(p any) (rules.Rule, error) {
-	return upstreamUnverified{r.configure(p)}, nil
+	c, err := r.configure(p)
+	return upstreamUnverified{c}, err
 }
 
 func (r upstreamUnverified) Evaluate(s *snapshot.Snapshot) []rules.Finding {
@@ -360,7 +381,7 @@ func (r gatewayInternalHTTPS) WithParams(p any) (rules.Rule, error) {
 	r.hosts = params.InClusterHosts
 	r.src = upstreamSources{URLKeys: params.URLKeys, APISIXKeys: params.APISIXKeys}
 	r.src.defaults()
-	return r, nil
+	return r, r.src.validate()
 }
 
 func (r gatewayInternalHTTPS) ParamsExample() string {
