@@ -1,8 +1,9 @@
 # A GET-only route with a #GET scope; the same POST route with explicit
 # POST permissions; a permission without a scope (every method); a route
 # without the authz plugin; one whose plugin has no permissions list
-# (lazy_load_paths decides), which this rule cannot judge; and an apisix.yaml under a key that is not
-# inspected.
+# (lazy_load_paths decides), which this rule cannot judge; a permission
+# with comma-separated scopes; a plugin switched off with _meta.disable;
+# and an apisix.yaml under a key that is not inspected.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: gateway, namespace: gw}
@@ -38,6 +39,21 @@ data:
       - id: health
         uri: /healthz
         methods: [POST]
+        upstream_id: orders
+      - id: orders-multi
+        uri: /orders/multi
+        methods: [GET, POST, DELETE]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET,POST", "orders#DELETE"]
+        upstream_id: orders
+      - id: orders-off
+        uri: /orders/off
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            _meta: {disable: true}
+            permissions: ["orders#GET"]
         upstream_id: orders
     upstreams:
       - id: orders

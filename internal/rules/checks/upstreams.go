@@ -68,6 +68,10 @@ func fill(v *snapshot.InspectedValue, s string) (string, string) {
 		}
 		s = strings.ReplaceAll(s, token, p.Value)
 	}
+	if unresolved == "" && strings.Contains(s, "${") {
+		// A placeholder the collector did not list: nothing to resolve it by.
+		unresolved = snapshot.UnresolvedUnknown
+	}
 	return s, unresolved
 }
 
@@ -102,7 +106,7 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 			}
 			for _, node := range up.Hosts() {
 				filled, unresolved := fill(c.value, node)
-				u := upstream{source: c.value, field: field, written: node, scheme: scheme, unresolved: unresolved}
+				u := upstream{source: c.value, field: field + "[" + node + "]", written: node, scheme: scheme, unresolved: unresolved}
 				if unresolved == "" {
 					u.host = hostOnly(filled)
 				}
@@ -112,7 +116,7 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 		base := "data[" + c.value.Key + "]"
 		for i := range c.config.Routes {
 			if r := &c.config.Routes[i]; r.Upstream != nil {
-				add(base+".routes[id="+r.Key()+"].upstream.nodes", r.Upstream)
+				add(base+"."+routeSegment(c.config.Routes, i)+".upstream.nodes", r.Upstream)
 			}
 		}
 		for i := range c.config.Upstreams {
@@ -125,16 +129,16 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 
 func hostOnly(hostport string) string {
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
-		return strings.ToLower(h)
+		hostport = h
 	}
-	return strings.ToLower(hostport)
+	return strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(hostport, "["), "]"))
 }
 
 // inCluster reports whether host names a Service, and which: a short name
-// is in the namespace of the config, svc.ns when ns is a namespace the
+// is in the namespace of the config (localhost is not a Service), svc.ns when ns is a namespace the
 // output knows, and svc.ns.svc[.cluster.local] always.
 func inCluster(host, configNamespace string, namespaces map[string]bool) (svc, ns string, ok bool) {
-	if net.ParseIP(host) != nil {
+	if net.ParseIP(host) != nil || host == "localhost" || host == "" {
 		return "", "", false
 	}
 	host = strings.TrimSuffix(host, ".cluster.local")

@@ -1,4 +1,4 @@
-description: "Short, svc.ns, svc.ns.svc and FQDN hosts of existing Services, public hosts, a value that is not a URL, and a Secret-filled URL."
+description: "Short, svc.ns, svc.ns.svc and FQDN hosts of existing Services, public hosts, a value that is not a URL, a Secret-filled URL, and localhost and loopback sidecars."
 kind: near-miss
 rules:
   - upstream-service-missing

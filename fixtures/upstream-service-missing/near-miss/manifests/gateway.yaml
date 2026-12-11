@@ -1,6 +1,7 @@
 # Every in-cluster spelling of existing Services; a two-label public host
 # (example.com is not a namespace); an external host; a value that is not
-# a URL; and one filled from a Secret, which is never guessed.
+# a URL; one filled from a Secret, which is never guessed; and localhost
+# and loopback sidecar addresses.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: gateway, namespace: shop}
@@ -13,6 +14,8 @@ data:
   PAYMENTS_URL: https://api.payments.example.net
   NOT_A_URL: catalgo
   DB_URL: ${DB_URL}
+  SIDECAR_URL: http://localhost:9000
+  LOOPBACK_URL: http://[::1]:9001
 ---
 apiVersion: apps/v1
 kind: Deployment
