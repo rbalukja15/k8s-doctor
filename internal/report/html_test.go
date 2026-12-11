@@ -28,9 +28,10 @@ func renderHTML(t *testing.T, r *report.Report) string {
 }
 
 // externalRef matches anything that would make the page fetch another
-// resource when opened, or link out. A URL in text is fine: gateway findings quote upstream URLs, and rule descriptions name
+// resource when opened, or link out: any attribute whose value is an
+// absolute URL, and meta refresh. A URL in text is fine: gateway findings quote upstream URLs, and rule descriptions name
 // http://svc.ns.
-var externalRef = regexp.MustCompile(`(?i)<link|<img|<iframe|@import|url\(|\ssrc=|(?:href|action)\s*=\s*["']?https?://|fetch\(|XMLHttpRequest|import\(`)
+var externalRef = regexp.MustCompile(`(?i)<link|<img|<iframe|@import|url\(|\ssrc=|=\s*["']?https?://|=\s*["']?//|http-equiv|fetch\(|XMLHttpRequest|import\(`)
 
 var findingID = regexp.MustCompile(`data-finding-id="([^"]*)"`)
 
