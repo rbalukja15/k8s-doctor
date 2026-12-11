@@ -1,0 +1,35 @@
+# globex sits on kong-b but kept acme's issuer after a copy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: globex-shop
+  namespace: shop
+  annotations:
+    cert-manager.io/cluster-issuer: issuer-a
+spec:
+  ingressClassName: kong-b
+  tls:
+    - hosts: [globex.example.com]
+      secretName: globex-shop-tls
+  rules:
+    - host: globex.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}
+---
+# TLS on a class that uses cert-manager, and no issuer at all.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: acme-shop
+  namespace: shop
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [acme.example.com]
+      secretName: acme-shop-tls
+  rules:
+    - host: acme.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}

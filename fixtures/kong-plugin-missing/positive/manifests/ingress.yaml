@@ -1,0 +1,26 @@
+# ip-allow exists only in another namespace; rate-limit is a cluster plugin.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: admin
+  namespace: shop
+  annotations:
+    konghq.com/plugins: ip-allow, rate-limit
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: admin.internal.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: ip-allow, namespace: other}
+plugin: ip-restriction
+config:
+  allow: [192.0.2.0/24]
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata: {name: rate-limit}
+plugin: rate-limiting
+config:
+  minute: 60

@@ -1,0 +1,11 @@
+description: "An Ingress on kong-b with kong-a's issuer, and one on kong-a with TLS and no issuer annotation."
+kind: positive
+rules:
+  - ingress-issuer-mismatch
+findings:
+  - rule: ingress-issuer-mismatch
+    resource: Ingress/shop/globex-shop
+    field: metadata.annotations[cert-manager.io/cluster-issuer]
+  - rule: ingress-issuer-mismatch
+    resource: Ingress/shop/acme-shop
+    field: metadata.annotations[cert-manager.io/cluster-issuer]

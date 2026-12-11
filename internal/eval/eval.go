@@ -196,7 +196,11 @@ func Run(root string, reg *rules.Registry) (*Report, error) {
 				x.seen[r.Category()][f.Name] = true
 			}
 		}
-		x.record(f.Name, f.Expected.Kind, f.Expected.Findings, f.Compare(engine.Run(snap)), ruleCategory)
+		e, err := f.Engine(reg, engine)
+		if err != nil {
+			return nil, err
+		}
+		x.record(f.Name, f.Expected.Kind, f.Expected.Findings, f.Compare(e.Run(snap)), ruleCategory)
 	}
 
 	dfs, err := fixtures.DiscoverDrift(root)

@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Ingress rules (#46)
+
+- `ingress-issuer-mismatch` maps each ingress class to the cert-manager issuer its Ingresses must use, from rule params. Only mapped classes are judged, so a repo with a class nobody configured gets no noise. TLS with no issuer annotation on a mapped class is flagged too, since the certificate then never gets requested.
+- `kong-plugin-missing` resolves `konghq.com/plugins` names against KongPlugins in the Ingress's namespace and KongClusterPlugins, after kustomize has run, so a `namePrefix` that renamed the plugin but not the annotation shows up.
+- Fixtures can carry a `config.yaml` beside `expected.yaml`; the fixture tests and `make eval` load it, which is how a rule with required params gets tested.
+- Both rules are manifest-only until the cluster collector lists these kinds.
+
 ## 2026-12-11: More kinds in the snapshot (#43, manifest mode)
 
 - Ingress, NetworkPolicy, SealedSecret and KongPlugin/KongClusterPlugin get typed models; every other object is kept as a sanitized generic object, as ADR-0003 decides. Snapshot schema is now `v1alpha2`; `v1alpha1` snapshots still load.

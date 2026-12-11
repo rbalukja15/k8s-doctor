@@ -1,0 +1,5 @@
+description: "A legacy class annotation with a matching namespaced issuer, an unconfigured class, and a kong-a Ingress without TLS."
+kind: near-miss
+rules:
+  - ingress-issuer-mismatch
+findings: []
