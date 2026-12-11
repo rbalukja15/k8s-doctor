@@ -40,4 +40,16 @@ rules:
 
 Severity overrides do not change finding IDs.
 
+Some rules need values only you know, such as which hosts are internal or which issuer goes with which ingress class. They take them under `params`:
+
+```yaml
+rules:
+  some-rule-id:
+    params:
+      patterns:
+        - "*.internal.example.com"
+```
+
+`k8s-doctor rules` marks the rules that take params and prints each one's fields with an example. Params are checked when the config loads: a misspelled key or a wrong type is an error that names the rule and the key, and `params` on a rule that takes none is an error too. A rule that needs params and has none is listed once under "not run" with the reason, and does not run. A disabled rule's params are not checked, so `enabled: false` always gets past them. Keys are matched the way Go's `encoding/json` matches them, which ignores case. None of the built-in rules take params yet; the gateway and ingress rules (#46, #47) will.
+
 Overlay drift is configured in the same file, under `drift`; see [drift.md](drift.md).
