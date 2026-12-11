@@ -254,9 +254,10 @@ const redacted = "[REDACTED]"
 
 // sanitize applies ADR-0003 rules 4 and 6 to a decoded spec, in place:
 //   - a credential-looking key is redacted whatever its value's type;
-//   - a list entry with both name and value loses its value, which covers
-//     env lists under any key and Helm parameters;
-//   - an env-like key holding a map ({DB_PASS: x}) keeps only its keys;
+//   - under an env-like key or a parameters key, a list entry with both
+//     name and value loses its value, and a map keeps only its keys; other
+//     {name, value} lists (HTTPRoute header matches) are routing data and
+//     are kept;
 //   - Helm values blobs are redacted;
 //   - URLs lose their userinfo and credential-looking query values.
 func sanitize(v any) any {
@@ -265,7 +266,9 @@ func sanitize(v any) any {
 		for k, child := range t {
 			switch {
 			case child == nil:
-			case credentialKey(k):
+			case credentialKey(k), credentialMarker(normalizeKey(k)) && !isString(child):
+				// A *name key names an object, so it is kept, but only
+				// when it holds a plain name.
 				t[k] = redacted
 			case k == "helm":
 				if h, ok := child.(map[string]any); ok {
@@ -276,12 +279,21 @@ func sanitize(v any) any {
 					}
 				}
 				t[k] = sanitize(child)
-			case envKey(k):
-				if m, ok := child.(map[string]any); ok {
-					for name := range m {
-						m[name] = redacted
+			case envKey(k) || k == "parameters":
+				switch c := child.(type) {
+				case map[string]any:
+					for name := range c {
+						c[name] = redacted
 					}
 					continue
+				case []any:
+					for _, e := range c {
+						if m, ok := e.(map[string]any); ok {
+							if _, hasName := m["name"]; hasName {
+								delete(m, "value")
+							}
+						}
+					}
 				}
 				t[k] = sanitize(child)
 			default:
@@ -290,11 +302,6 @@ func sanitize(v any) any {
 		}
 	case []any:
 		for i, e := range t {
-			if m, ok := e.(map[string]any); ok {
-				if _, hasName := m["name"]; hasName {
-					delete(m, "value")
-				}
-			}
 			t[i] = sanitize(e)
 		}
 	case string:
@@ -303,12 +310,19 @@ func sanitize(v any) any {
 	return v
 }
 
-// envKey reports whether a key holds environment variables: env,
-// extraEnv, envVars, environment.
-func envKey(key string) bool {
-	k := strings.ToLower(key)
-	return strings.HasPrefix(k, "env") || strings.HasSuffix(k, "env") || strings.Contains(k, "envvar")
+func isString(v any) bool {
+	_, ok := v.(string)
+	return ok
 }
+
+// envKeys are the keys that hold environment variables, lowercased.
+// An explicit list: a prefix match would take envoy settings too.
+var envKeys = map[string]bool{
+	"env": true, "envs": true, "extraenv": true, "extraenvs": true, "envvars": true,
+	"extraenvvars": true, "environment": true, "environmentvariables": true,
+}
+
+func envKey(key string) bool { return envKeys[normalizeKey(key)] }
 
 var (
 	urlUserinfo     = regexp.MustCompile(`(://)[^/@\s?#]+@`)
@@ -336,11 +350,33 @@ func scrubString(s string) string {
 // markers the LLM layer redacts on plus two (ADR-0003, rule 6). A key that
 // ends in "name" (secretName, tokenSecretName) names an object and is kept.
 func credentialKey(key string) bool {
-	k := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
-	if strings.HasSuffix(k, "name") {
-		return false
+	k := normalizeKey(key)
+	return !strings.HasSuffix(k, "name") && credentialMarker(k)
+}
+
+// normalizeKey lowercases a key and drops "_" and "-".
+func normalizeKey(key string) string {
+	return strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+}
+
+// credentialMarkers are matched inside a normalized key; credentialExact
+// only as the whole key, since "auth" inside a key also matches
+// oauthIssuerURL.
+var (
+	credentialMarkers = []string{
+		"apikey", "token", "password", "passwd", "passphrase", "secret", "authorization", "bearer",
+		"credential", "accesskey", "privatekey", "signingkey", "sshkey", "psk", "dsn", "connectionstring",
 	}
-	for _, marker := range []string{"apikey", "token", "password", "passwd", "secret", "authorization", "bearer", "credential", "accesskey", "privatekey"} {
+	credentialExact = map[string]bool{"auth": true, "basicauth": true}
+)
+
+// credentialMarker reports whether a normalized key looks like a
+// credential, ignoring the *name exception.
+func credentialMarker(k string) bool {
+	if credentialExact[k] {
+		return true
+	}
+	for _, marker := range credentialMarkers {
 		if strings.Contains(k, marker) {
 			return true
 		}
