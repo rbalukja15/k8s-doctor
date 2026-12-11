@@ -85,12 +85,10 @@ func targetsCmd(args []string, env Env) int {
 	if len(res.Skipped) > 0 {
 		fmt.Fprintln(env.Stdout, "\nSkipped:")
 		for _, s := range res.Skipped {
-			what := s.Application
+			what := strings.TrimSpace(s.Application + " " + s.Path)
 			if what == "" {
-				what = "(unnamed)"
-			}
-			if s.Path != "" {
-				what += " " + s.Path
+				fmt.Fprintf(env.Stdout, "  %s: %s\n", s.File, s.Reason)
+				continue
 			}
 			fmt.Fprintf(env.Stdout, "  %s (%s): %s\n", what, s.File, s.Reason)
 		}

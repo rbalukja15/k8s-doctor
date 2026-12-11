@@ -102,6 +102,13 @@ func Discover(root string) (Result, error) {
 		if !isManifest(p) {
 			return nil
 		}
+		// WalkDir does not follow symlinked directories, but opening a
+		// symlinked file would: one that points out of the root is not
+		// part of the repository.
+		if _, err := filepath.EvalSymlinks(p); err == nil && d.Type()&fs.ModeSymlink != 0 && !within(root, p) {
+			res.Skipped = append(res.Skipped, Skipped{File: relPath(root, p), Reason: "symlink leaves the root"})
+			return nil
+		}
 		found, skipped := readApplications(root, p)
 		apps = append(apps, found...)
 		res.Skipped = append(res.Skipped, skipped...)
