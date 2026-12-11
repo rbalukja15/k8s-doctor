@@ -81,6 +81,9 @@ type checkOptions struct {
 	root             string
 	targets          string
 	failOnBuildError bool
+	// changed and diffBase narrow --root to the targets a change affects.
+	changed  listFlag
+	diffBase string
 }
 
 func check(args []string, env Env) int {
@@ -107,6 +110,8 @@ func check(args []string, env Env) int {
 	fs.StringVar(&o.root, "root", "", "check every kustomize target found under this repository root (see k8s-doctor targets); writes a v2 report")
 	fs.StringVar(&o.targets, "targets", "", `with --root, only targets whose path matches this pattern ("*" does not cross "/")`)
 	fs.BoolVar(&o.failOnBuildError, "fail-on-build-error", false, "with --root, exit 1 when any target fails to build")
+	fs.Var(&o.changed, "changed", "with --root, check only targets these changed files affect (repeatable, comma-separated; - reads paths from stdin)")
+	fs.StringVar(&o.diffBase, "diff-base", "", "with --root, check only targets affected by git diff --name-only <ref>...HEAD")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -133,8 +138,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	if o.root != "" {
 		return runCheckRoot(o, env)
 	}
-	if o.targets != "" || o.failOnBuildError {
-		return 0, fmt.Errorf("%w: --targets and --fail-on-build-error need --root", errUsage)
+	if o.targets != "" || o.failOnBuildError || len(o.changed) > 0 || o.diffBase != "" {
+		return 0, fmt.Errorf("%w: --targets, --fail-on-build-error, --changed and --diff-base need --root", errUsage)
 	}
 	failOn, err := parseFailOn(o.failOn)
 	if err != nil {

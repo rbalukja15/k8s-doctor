@@ -63,13 +63,15 @@ func ExitCodeFor(s rules.Severity) int {
 // Env is the process environment the CLI runs in, injectable for tests.
 type Env struct {
 	Stdout, Stderr io.Writer
-	Getenv         func(string) string
+	// Stdin is read by --changed -; nil reads nothing.
+	Stdin  io.Reader
+	Getenv func(string) string
 }
 
 // Run executes the CLI with args (without the program name) and returns the
 // process exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	return RunEnv(args, Env{Stdout: stdout, Stderr: stderr, Getenv: os.Getenv})
+	return RunEnv(args, Env{Stdout: stdout, Stderr: stderr, Stdin: os.Stdin, Getenv: os.Getenv})
 }
 
 // RunEnv is Run with an explicit environment.

@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"bufio"
+	"bytes"
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,16 +99,42 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		}
 		return collector.ManifestOptions{LoadRestrictor: lr}
 	}
-	results := checkTargets(o.root, found, build, reg, engine, ruleStatuses)
-	for _, s := range disc.Skipped {
-		if tr := skippedResult(s); targets.Match(o.targets, tr.Path) {
-			results = append(results, tr)
+	in := report.MultiInput{Mode: snapshot.ModeManifest, Root: o.root, Filter: o.targets, DiffBase: o.diffBase}
+	var selectedBy map[string][]string
+	if len(o.changed) > 0 || o.diffBase != "" {
+		changed, err := changedFiles(o, env)
+		if err != nil {
+			return 0, err
+		}
+		in.Changed = make([]string, 0, len(changed))
+		for _, c := range changed {
+			in.Changed = append(in.Changed, relToRoot(o.root, c))
+		}
+		selectedBy = map[string][]string{}
+		found = found[:0:0]
+		for _, s := range targets.Select(o.root, disc.Targets, changed) {
+			if targets.Match(o.targets, s.Path) {
+				found = append(found, s.Target)
+				selectedBy[s.Path] = s.Because
+			}
 		}
 	}
 
-	rep := report.NewMulti(version.Version, time.Now(),
-		report.MultiInput{Mode: snapshot.ModeManifest, Root: o.root, Filter: o.targets},
-		results, ruleStatuses)
+	results := checkTargets(o.root, found, build, reg, engine, ruleStatuses)
+	for i := range results {
+		results[i].SelectedBy = selectedBy[results[i].Path]
+	}
+	// Skipped sources are listed in a full run; a run narrowed by a change
+	// lists only what the change affects.
+	if selectedBy == nil {
+		for _, s := range disc.Skipped {
+			if tr := skippedResult(s); targets.Match(o.targets, tr.Path) {
+				results = append(results, tr)
+			}
+		}
+	}
+
+	rep := report.NewMulti(version.Version, time.Now(), in, results, ruleStatuses)
 
 	if o.reportPath != "" {
 		if err := writeJSONFile(rep.WriteJSON, o.reportPath); err != nil {
@@ -188,4 +218,70 @@ func skippedResult(s targets.Skipped) report.TargetResult {
 		tr.Applications = []string{s.Application}
 	}
 	return tr
+}
+
+// changedFiles collects --changed paths (relative to the working directory,
+// "-" reading one per line from stdin) and, with --diff-base, the files git
+// reports changed since the merge base, made absolute from the repository
+// top level.
+func changedFiles(o *checkOptions, env Env) ([]string, error) {
+	var out []string
+	for _, c := range o.changed {
+		if c != "-" {
+			out = append(out, c)
+			continue
+		}
+		if env.Stdin == nil {
+			continue
+		}
+		sc := bufio.NewScanner(env.Stdin)
+		for sc.Scan() {
+			if line := strings.TrimSpace(sc.Text()); line != "" {
+				out = append(out, line)
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return nil, fmt.Errorf("reading --changed from stdin: %w", err)
+		}
+	}
+	if o.diffBase != "" {
+		top, err := git(o.root, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return nil, err
+		}
+		names, err := git(o.root, "diff", "--name-only", o.diffBase+"...HEAD")
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range strings.Split(names, "\n") {
+			if n = strings.TrimSpace(n); n != "" {
+				out = append(out, filepath.Join(top, filepath.FromSlash(n)))
+			}
+		}
+	}
+	return out, nil
+}
+
+// git runs a read-only git command in dir and returns its trimmed output.
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// relToRoot shows a changed path relative to the root when it is inside it.
+func relToRoot(root, p string) string {
+	absRoot, err1 := filepath.Abs(root)
+	absP, err2 := filepath.Abs(p)
+	if err1 == nil && err2 == nil {
+		if r, err := filepath.Rel(absRoot, absP); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(r)
+		}
+	}
+	return filepath.ToSlash(p)
 }

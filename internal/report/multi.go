@@ -45,7 +45,13 @@ type MultiInput struct {
 	Root string `json:"root"`
 	// Filter is the --targets pattern, when one narrowed the targets.
 	Filter string `json:"filter,omitempty"`
-	LLM    bool   `json:"llm"`
+	// Changed are the changed files that narrowed the run to the targets
+	// they affect (--changed or --diff-base), relative to the root when
+	// inside it. Nil when the run was not narrowed by a change.
+	Changed []string `json:"changed,omitempty"`
+	// DiffBase is the git ref --diff-base compared against.
+	DiffBase string `json:"diffBase,omitempty"`
+	LLM      bool   `json:"llm"`
 }
 
 // MultiSummary totals the run across targets.
@@ -80,9 +86,12 @@ type TargetResult struct {
 	CausedBy string `json:"causedBy,omitempty"`
 	// NotRun are rules that did not run on this target although they ran
 	// for the run as a whole: a rule that failed on its objects.
-	NotRun   []RuleNotRun `json:"notRun,omitempty"`
-	Findings []Finding    `json:"findings"`
-	Groups   []Group      `json:"groups"`
+	NotRun []RuleNotRun `json:"notRun,omitempty"`
+	// SelectedBy are the changed files that reach this target, in a run
+	// narrowed by a change.
+	SelectedBy []string  `json:"selectedBy,omitempty"`
+	Findings   []Finding `json:"findings"`
+	Groups     []Group   `json:"groups"`
 }
 
 // NewMulti assembles a v2 report and fills its summary. rules are the rule
@@ -186,8 +195,18 @@ func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 	if r.Input.Filter != "" {
 		header += " matching " + r.Input.Filter
 	}
+	if r.Input.Changed != nil {
+		header += fmt.Sprintf(" affected by %d changed %s", len(r.Input.Changed), plural(len(r.Input.Changed), "file", "files"))
+		if r.Input.DiffBase != "" {
+			header += " since " + r.Input.DiffBase
+		}
+	}
 	t.printf("%s\n\n", t.style(bold, header))
-	if len(r.Targets) == 0 {
+	switch {
+	case len(r.Targets) > 0:
+	case r.Input.Changed != nil:
+		t.printf("No target is affected by the %d changed %s.\n", len(r.Input.Changed), plural(len(r.Input.Changed), "file", "files"))
+	default:
 		t.printf("No targets found.\n")
 	}
 
@@ -199,6 +218,14 @@ func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 	for _, tr := range r.Targets {
 		status := fmt.Sprintf("%-*s", len(TargetBuildFailed), tr.Status)
 		t.printf("%s  %-*s  %s\n", t.style(statusStyle(tr.Status), status), pathWidth, tr.Path, t.targetLine(tr))
+		if n := len(tr.SelectedBy); n > 0 {
+			const shown = 3
+			line := strings.Join(tr.SelectedBy[:min(n, shown)], ", ")
+			if n > shown {
+				line += fmt.Sprintf(" (+%d more)", n-shown)
+			}
+			t.printf("%s  %s\n", strings.Repeat(" ", len(TargetBuildFailed)), t.style(dim, "changed: "+line))
+		}
 	}
 
 	for _, tr := range r.Targets {

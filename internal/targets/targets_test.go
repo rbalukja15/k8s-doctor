@@ -168,7 +168,7 @@ spec: {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []targets.Target{{Path: "apps", Source: targets.SourceArgoCD, Applications: []string{"a-app", "b-app"}}}
+	want := []targets.Target{{Path: "apps", Source: targets.SourceArgoCD, Applications: []string{"a-app", "b-app"}, ApplicationFiles: []string{"argo/all.yaml"}}}
 	if !reflect.DeepEqual(res.Targets, want) {
 		t.Errorf("targets = %+v", res.Targets)
 	}

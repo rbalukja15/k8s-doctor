@@ -60,6 +60,18 @@
         },
         "llm": {
           "type": "boolean"
+        },
+        "changed": {
+          "type": "array",
+          "description": "The changed files that narrowed the run (--changed or --diff-base), relative to the root when inside it.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "diffBase": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },
@@ -449,6 +461,14 @@
                 "minLength": 1
               }
             }
+          }
+        },
+        "selectedBy": {
+          "type": "array",
+          "description": "In a run narrowed by a change, the changed files that reach this target.",
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "findings": {

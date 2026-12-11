@@ -33,6 +33,7 @@ flowchart LR
 | Explain / correlate | `internal/llm`, `internal/correlate` | #16, #17 | Done: explanations and group narratives, both behind the faithfulness check |
 | Patch drafting | `internal/patch` | #18 | Done for rule templates (`--patches`), behind the schema and re-run gates; LLM-drafted patches not started |
 | GitOps targets | `internal/targets`, `internal/cli` | #38–#41 | Done: discovery (`targets`), `check --root` with per-target builds, `--load-restrictor` and its per-path config, `causedBy`, and the v2 report |
+| Changed-target selection | `internal/targets` | #50 | Done: `--changed` and `--diff-base`, with a CI example in [ci.md](ci.md) |
 | JSON + terminal report, CLI | `internal/report`, `internal/cli` | #20 | Done |
 | HTML report | `internal/report` | #19 | Done (`--format html`), with root-cause groups and patches |
 | Eval | `internal/eval`, `cmd/eval` | #21 | `make eval` and `make eval-llm` (faithfulness pass rate) done |
