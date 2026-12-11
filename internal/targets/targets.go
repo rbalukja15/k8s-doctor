@@ -96,12 +96,20 @@ func Discover(root string) (Result, error) {
 			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor") {
 				return filepath.SkipDir
 			}
-			if isKustomization(p) {
-				kustomizations = append(kustomizations, p)
+			if k := collector.KustomizationFile(p); k != "" {
+				// A kustomization file that is a symlink out of the root
+				// is not read, as for Application files.
+				if f := filepath.Join(p, k); !within(root, f) {
+					res.Skipped = append(res.Skipped, Skipped{Source: SourceLeaf, File: relPath(root, f), Path: relPath(root, p), Reason: "symlink leaves the root"})
+				} else {
+					kustomizations = append(kustomizations, p)
+				}
 			}
 			return nil
 		}
-		if !isManifest(p) {
+		// A kustomization file is never an Application; its directory was
+		// handled above.
+		if !isManifest(p) || collector.KustomizationFile(filepath.Dir(p)) == d.Name() {
 			return nil
 		}
 		// WalkDir does not follow symlinked directories, but opening a
@@ -302,6 +310,8 @@ func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []S
 			reason = "path not found under the root (another repository?)"
 		case !within(root, dir):
 			reason = "path leaves the root (through a symlink)"
+		case isKustomization(dir) && !within(root, filepath.Join(dir, collector.KustomizationFile(dir))):
+			reason = "kustomization file leaves the root (through a symlink)"
 		case !isKustomization(dir) && exists(filepath.Join(dir, "Chart.yaml")):
 			reason = "Helm chart"
 		}

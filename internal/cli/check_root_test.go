@@ -128,13 +128,19 @@ spec:
 func TestCheckRootFindings(t *testing.T) {
 	root := writeRepo(t)
 	code, out, errOut := run("check", "--root", root, "--format", "json", "--fail-on", "low")
-	if code < cli.ExitFindingLow {
-		t.Fatalf("code %d, stderr %q", code, errOut)
-	}
 	validateV2(t, []byte(out))
 	var r report.MultiReport
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatal(err)
+	}
+	// The broken tenant does not change the code without
+	// --fail-on-build-error; with it, the build failure wins over findings.
+	worst, ok := r.WorstSeverity()
+	if !ok || code != cli.ExitCodeFor(worst) {
+		t.Fatalf("code %d, worst %v, stderr %q", code, worst, errOut)
+	}
+	if code, _, _ := run("check", "--root", root, "--fail-on", "low", "--fail-on-build-error"); code != cli.ExitError {
+		t.Errorf("--fail-on-build-error with findings: code %d", code)
 	}
 	byPath := map[string]report.TargetResult{}
 	for _, tr := range r.Targets {
@@ -259,7 +265,7 @@ func TestCausedBy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Targets) != 1 || r.Targets[0].Status != report.TargetBuildFailed || r.Targets[0].CausedBy != "web/tenant/broken" || !strings.Contains(r.Targets[0].Error, "missing.yaml") {
+	if len(r.Targets) != 1 || r.Targets[0].Status != report.TargetBuildFailed || r.Targets[0].CausedBy != "web/tenant/broken" || !strings.Contains(r.Targets[0].CauseError, "missing.yaml") || r.Targets[0].Error == "" {
 		t.Errorf("targets %+v", r.Targets)
 	}
 	_, out, _ = run("check", "--root", root, "--targets", "web/all", "--color", "never")

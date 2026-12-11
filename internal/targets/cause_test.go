@@ -14,7 +14,7 @@ import (
 // includes the acme and globex tenants.
 func allTenants(t *testing.T) (root, parent string) {
 	t.Helper()
-	root = copyTree(t, gitops, "applications")
+	root = copyGitops(t, "applications")
 	write(t, root, map[string]string{
 		"deployables/webshop/overlays/prod/all/kustomization.yaml": "resources:\n  - ../tenant/acme\n  - ../tenant/globex\n",
 	})
@@ -56,7 +56,7 @@ func TestCauseDeepest(t *testing.T) {
 // TestCauseIsTargetItself: when every child builds, the target's own
 // files are the problem and there is no deeper cause.
 func TestCauseIsTargetItself(t *testing.T) {
-	root := copyTree(t, gitops, "applications")
+	root := copyGitops(t, "applications")
 	acme := filepath.Join(root, "deployables/webshop/overlays/prod/tenant/acme")
 	if err := os.Remove(filepath.Join(acme, "sealedsecret.yaml")); err != nil {
 		t.Fatal(err)
@@ -117,5 +117,24 @@ func TestCauseUnreadableChild(t *testing.T) {
 	cause, err := targets.Cause(root, parent, collector.ManifestOptions{}, nil)
 	if cause != "deployables/webshop/overlays/prod/tenant/globex" || err == nil {
 		t.Errorf("cause %q, err %v", cause, err)
+	}
+}
+
+// TestCauseBuildsKeyedByRestrictor: a child that only builds under none
+// fails under rootOnly; one shared Builds must not reuse that failure for
+// a none run.
+func TestCauseBuildsKeyedByRestrictor(t *testing.T) {
+	root := copyGitops(t, "applications")
+	write(t, root, map[string]string{
+		"deployables/webshop/overlays/prod/with-initech/kustomization.yaml": "resources:\n  - ../tenant/initech\n",
+	})
+	parent := filepath.Join(root, "deployables/webshop/overlays/prod/with-initech")
+	builds := &targets.Builds{}
+	cause, err := targets.Cause(root, parent, collector.ManifestOptions{LoadRestrictor: collector.LoadRootOnly}, builds)
+	if cause != "deployables/webshop/overlays/prod/tenant/initech" || err == nil {
+		t.Fatalf("rootOnly: cause %q, err %v", cause, err)
+	}
+	if cause, err := targets.Cause(root, parent, collector.ManifestOptions{LoadRestrictor: collector.LoadNone}, builds); cause != "" || err != nil {
+		t.Errorf("none: cause %q, err %v", cause, err)
 	}
 }

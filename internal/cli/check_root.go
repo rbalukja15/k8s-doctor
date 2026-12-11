@@ -186,7 +186,7 @@ func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, 
 	if err != nil {
 		tr.Status, tr.Error = report.TargetBuildFailed, err.Error()
 		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts, builds); causeErr != nil {
-			tr.CausedBy, tr.Error = cause, causeErr.Error()
+			tr.CausedBy, tr.CauseError = cause, causeErr.Error()
 		}
 	} else {
 		res := engine.Run(snap)
