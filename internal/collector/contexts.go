@@ -86,7 +86,7 @@ func DescribeError(contextName string, err error) (string, string) {
 		var urlErr *url.Error
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):
-			reason = "timed out (see --timeout)"
+			reason = "timed out (API server not answering, or a credential plugin waiting for a login; see --timeout)"
 		case errors.As(err, &urlErr):
 			reason = urlErr.Err.Error()
 		}

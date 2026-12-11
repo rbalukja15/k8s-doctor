@@ -119,7 +119,7 @@ func TestContextFailures(t *testing.T) {
 	for name, want := range map[string][2]string{
 		"expired": {collector.FailureAuth, strings.Replace(authMsg, "%s", "expired", 1)},
 		"exec":    {collector.FailureAuth, strings.Replace(authMsg, "%s", "exec", 1)},
-		"slow":    {collector.FailureUnreachable, "context slow: API server unreachable: timed out (see --timeout)"},
+		"slow":    {collector.FailureUnreachable, "context slow: API server unreachable: timed out (API server not answering, or a credential plugin waiting for a login; see --timeout)"},
 	} {
 		err := collectContext(kubeconfig, name, 500*time.Millisecond)
 		if err == nil {
