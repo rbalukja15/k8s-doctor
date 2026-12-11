@@ -231,7 +231,7 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	})
 
 	if o.reportPath != "" {
-		if err := writeReportFile(rep, o.reportPath); err != nil {
+		if err := writeJSONFile(rep.WriteJSON, o.reportPath); err != nil {
 			return 0, err
 		}
 	}
@@ -495,10 +495,6 @@ func useColor(mode string, env Env) (bool, error) {
 	default:
 		return false, fmt.Errorf("%w: --color must be auto, always or never, got %q", errUsage, mode)
 	}
-}
-
-func writeReportFile(rep *report.Report, path string) error {
-	return writeJSONFile(rep.WriteJSON, path)
 }
 
 // writeJSONFile creates path and writes a report to it with write.

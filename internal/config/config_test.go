@@ -94,6 +94,7 @@ kustomize:
 	}
 	for name, raw := range map[string]string{
 		"bad value":   "kustomize:\n  loadRestrictor:\n    - {path: a, value: sometimes}\n",
+		"no value":    "kustomize:\n  loadRestrictor:\n    - {path: a}\n",
 		"no path":     "kustomize:\n  loadRestrictor:\n    - {value: none}\n",
 		"bad pattern": "kustomize:\n  loadRestrictor:\n    - {path: \"[a-\", value: none}\n",
 		"unknown key": "kustomize:\n  loadRestrictors: []\n",

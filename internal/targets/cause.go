@@ -39,6 +39,11 @@ func (b *Builds) build(dir string, opts collector.ManifestOptions) error {
 // blaming it would hide the real error. The parent's error names a broken
 // component anyway.
 //
+// Each child is built with the target's options, not with a config entry
+// of its own: inside the target's build the child is loaded under the
+// target's load restrictor, so that is the build that has to be
+// reproduced to find out why the target fails.
+//
 // It returns that directory relative to root with its own build error, or
 // "" when every child of dir builds, so dir itself is the cause. builds
 // may be nil.

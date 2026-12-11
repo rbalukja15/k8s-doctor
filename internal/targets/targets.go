@@ -9,7 +9,6 @@ package targets
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -162,14 +161,14 @@ func Filter(ts []Target, glob string) ([]Target, error) {
 }
 
 // Match reports whether a target path matches a --targets pattern. An
-// empty pattern matches everything; a trailing slash on the pattern is
-// ignored. The path is cleaned first, so "./apps/x" and "/apps/x" match
-// like "apps/x".
+// empty pattern matches everything. Both are cleaned first, so "./apps/*"
+// and "apps/*/" mean "apps/*", and "./apps/x" and "/apps/x" match like
+// "apps/x".
 func Match(glob, p string) bool {
 	if glob == "" {
 		return true
 	}
-	ok, _ := path.Match(strings.TrimSuffix(glob, "/"), CleanPath(p))
+	ok, _ := path.Match(path.Clean(filepath.ToSlash(glob)), CleanPath(p))
 	return ok
 }
 
@@ -192,13 +191,18 @@ type app struct {
 	name, file, path string
 }
 
-// application is the part of an Argo CD Application that discovery reads.
-type application struct {
+// objectHead is the type and name of a Kubernetes object.
+type objectHead struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 	Metadata   struct {
 		Name string `json:"name"`
 	} `json:"metadata"`
+}
+
+// application is the part of an Argo CD Application that discovery reads.
+type application struct {
+	objectHead
 	Spec struct {
 		Source  *appSource  `json:"source"`
 		Sources []appSource `json:"sources"`
@@ -238,13 +242,7 @@ func readApplications(root, file string) ([]app, []Skipped) {
 			// A document that is an Application but not of the shape
 			// expected (spec.sources a map, a numeric path) is reported:
 			// its targets would otherwise go missing without a word.
-			var head struct {
-				APIVersion string `json:"apiVersion"`
-				Kind       string `json:"kind"`
-				Metadata   struct {
-					Name string `json:"name"`
-				} `json:"metadata"`
-			}
+			var head objectHead
 			if json.Unmarshal(doc, &head) == nil && head.Kind == "Application" && strings.HasPrefix(head.APIVersion, "argoproj.io/") {
 				skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: head.Metadata.Name, File: rel, Reason: "unreadable Application: " + err.Error()})
 			}
@@ -348,7 +346,8 @@ func leafKustomizations(root string, dirs []string) ([]Target, []Skipped) {
 			unreadable[dir] = true
 			skipped = append(skipped, Skipped{
 				Source: SourceLeaf, File: relPath(root, filepath.Join(dir, collector.KustomizationFile(dir))),
-				Path: relPath(root, dir), Reason: "unreadable kustomization: " + err.Error(),
+				Path: relPath(root, dir), Reason: "unreadable kustomization: " + err.Error() +
+					"; the folders it uses are not known, so some of them may be listed as targets",
 			})
 			continue
 		}
@@ -395,7 +394,7 @@ func isDir(p string) bool {
 
 func exists(p string) bool {
 	_, err := os.Stat(p)
-	return !errors.Is(err, fs.ErrNotExist)
+	return err == nil
 }
 
 func isKustomization(dir string) bool { return collector.KustomizationFile(dir) != "" }

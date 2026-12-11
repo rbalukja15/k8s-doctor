@@ -81,8 +81,9 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
 	}
-	if o.targets != "" && len(found) == 0 && len(disc.Targets) > 0 {
-		// A typo here would otherwise check nothing and pass.
+	if o.targets != "" && len(found) == 0 && !anySkippedMatches(disc.Skipped, o.targets) && len(disc.Targets)+len(disc.Skipped) > 0 {
+		// A typo here would otherwise check nothing and pass. Matching
+		// only skipped sources is not a typo.
 		fmt.Fprintf(env.Stderr, "warning: --targets %q matches none of the %d targets (\"*\" does not cross \"/\"); run k8s-doctor targets --root %s to list them\n",
 			o.targets, len(disc.Targets), o.root)
 	}
@@ -120,7 +121,6 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 			}
 		}
 	}
-
 	results := checkTargets(o.root, found, build, reg, engine, ruleStatuses)
 	for i := range results {
 		results[i].SelectedBy = selectedBy[results[i].Path]
@@ -197,6 +197,15 @@ func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, 
 	}
 	tr.Path, tr.Source, tr.Applications = t.Path, t.Source, t.Applications
 	return tr
+}
+
+func anySkippedMatches(skipped []targets.Skipped, glob string) bool {
+	for _, s := range skipped {
+		if targets.Match(glob, skippedResult(s).Path) {
+			return true
+		}
+	}
+	return false
 }
 
 func skippedResult(s targets.Skipped) report.TargetResult {
