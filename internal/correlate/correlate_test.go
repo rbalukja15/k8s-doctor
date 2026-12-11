@@ -1,6 +1,7 @@
 package correlate_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,9 +13,9 @@ import (
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
 
-func workload(kind, ns, name string, labels map[string]string) snapshot.Workload {
+func workload(kind, name string, labels map[string]string) snapshot.Workload {
 	return snapshot.Workload{
-		Kind: kind, ObjectMeta: snapshot.ObjectMeta{Namespace: ns, Name: name},
+		Kind: kind, ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: name},
 		Template: snapshot.PodTemplate{Labels: labels},
 	}
 }
@@ -30,9 +31,9 @@ func ref(kind, name string) snapshot.ResourceRef {
 func TestGroups(t *testing.T) {
 	snap := &snapshot.Snapshot{Spec: snapshot.Spec{
 		Workloads: []snapshot.Workload{
-			workload("Deployment", "shop", "web", map[string]string{"app": "web"}),
-			workload("Deployment", "shop", "api", map[string]string{"app": "api"}),
-			workload("Deployment", "shop", "lone", map[string]string{"app": "lone"}),
+			workload("Deployment", "web", map[string]string{"app": "web"}),
+			workload("Deployment", "api", map[string]string{"app": "api"}),
+			workload("Deployment", "lone", map[string]string{"app": "lone"}),
 		},
 		PodDisruptionBudgets: []snapshot.PodDisruptionBudget{
 			{ObjectMeta: snapshot.ObjectMeta{Namespace: "shop", Name: "web"}, Selector: map[string]string{"app": "web"}},
@@ -165,5 +166,41 @@ func TestRelationsNameRealRules(t *testing.T) {
 				t.Errorf("relation %s names unknown rule %q", r.ID, id)
 			}
 		}
+	}
+}
+
+// TestRelationsNeedOneContainer: an OOM kill in one container and a
+// missing memory limit in another are not one cause, while the same two
+// findings on one container are; a workload-level finding joins any
+// container.
+func TestRelationsNeedOneContainer(t *testing.T) {
+	snap := &snapshot.Snapshot{Spec: snapshot.Spec{Workloads: []snapshot.Workload{workload("StatefulSet", "api", nil)}}}
+	api := ref("StatefulSet", "api")
+	const c = "spec.template.spec.containers[name=%s].resources.limits.memory"
+	relations := func(fs ...rules.Finding) []string {
+		got := correlate.Groups(snap, fs)
+		if len(got) != 1 {
+			t.Fatalf("got %d groups", len(got))
+		}
+		return got[0].Relations
+	}
+	if r := relations(
+		finding("container-oomkilled", rules.SeverityHigh, api, fmt.Sprintf(c, "app")),
+		finding("resources-memory-limit-missing", rules.SeverityMedium, api, fmt.Sprintf(c, "sidecar")),
+	); slices.Contains(r, "oom-unbounded-memory") {
+		t.Errorf("different containers: relations %v", r)
+	}
+	if r := relations(
+		finding("container-oomkilled", rules.SeverityHigh, api, fmt.Sprintf(c, "app")),
+		finding("resources-memory-limit-missing", rules.SeverityMedium, api, fmt.Sprintf(c, "sidecar")),
+		finding("resources-memory-limit-missing", rules.SeverityMedium, api, fmt.Sprintf(c, "app")),
+	); !slices.Contains(r, "oom-unbounded-memory") {
+		t.Errorf("same container: relations %v", r)
+	}
+	if r := relations(
+		finding("pdb-missing", rules.SeverityMedium, api, "spec"),
+		finding("spread-missing", rules.SeverityMedium, api, "spec.template.spec.topologySpreadConstraints"),
+	); !slices.Contains(r, "unprotected-replicas") {
+		t.Errorf("workload-level: relations %v", r)
 	}
 }
