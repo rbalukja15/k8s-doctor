@@ -62,6 +62,8 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--root <dir>` | | Check every kustomize target of a GitOps repository and write a v2 report. See [Targets](#targets). |
 | `--targets <pattern>` | | With `--root`, only targets whose path matches. |
 | `--fail-on-build-error` | off | With `--root`, exit 1 when any target fails to build. **Without it, a target that fails to build is not checked and does not fail the run**; set it in CI. |
+| `--changed <path>` | | With `--root`, check only targets these changed files affect. Repeatable, comma-separated, or `-` to read one path per line from stdin. Paths are relative to the working directory. |
+| `--diff-base <ref>` | | With `--root`, check only targets affected by `git diff --name-only <ref>...HEAD`. See [ci.md](ci.md). |
 | `--no-llm` | off | Never call an LLM; explanations use deterministic rule descriptions and the report's `input.llm` is `false`. |
 
 When `.k8s-doctor.yaml` contains an `llm` block, the `openai-compatible`
@@ -157,6 +159,8 @@ kustomize:
 
 When a target fails to build, k8s-doctor builds each local directory it includes through `resources` and `bases` on its own and follows the first one that fails, down to the deepest failing kustomization. Components are not tried, since a component often cannot build without the parent it patches; the parent's error names a broken component anyway. Each directory is built at most once per run, so a broken shared layer under many tenants does not slow the run down. Each directory is built with the target's load restrictor, not with a config entry of its own, since that is how it is loaded inside the target's build. That directory is reported as `causedBy`, relative to the root, with its own build error as `causeError`; the target's `error` keeps the target's own error, since the two can differ when both are broken. The text line shows the cause. A parent overlay that includes every tenant thus names the broken tenant. When every included directory builds, the target's own files are the problem and `causedBy` is empty.
 
+With `--changed` or `--diff-base`, only the targets a change reaches are checked. A target depends on its kustomization files, every file they name (resources, patches, generator inputs, configurations, replacements and the like) and, through `resources`, `bases` and `components`, everything the kustomizations it includes depend on. A target without a kustomization depends on every file below it, and a changed Application file selects the targets it names. Each selected target lists the changed files that reached it; a change that reaches nothing prints "No target is affected" and exits 0. Skipped sources are listed only in a full run. [ci.md](ci.md) has a CI example.
+
 `--root` writes the v2 report ([below](#multi-target-report-v2)); single-input runs keep writing v1. It supports `--format text` and `json`, `--report`, `--config`, `--enable-rule`, `--disable-rule`, `--fail-on`, `--color` and `--explain`; HTML, `--llm` and `--patches` are single-input for now.
 
 ## Drift
@@ -220,6 +224,6 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 | Field | Contents |
 |---|---|
 | `schemaVersion`, `tool`, `generatedAt`, `rules` | As in v1. |
-| `input` | Mode (`manifest`), `root` as given, the `--targets` `filter` if any, and whether the LLM was used. |
+| `input` | Mode (`manifest`), `root` as given, the `--targets` `filter` if any, the `changed` files and `diffBase` of a run narrowed by a change, and whether the LLM was used. |
 | `summary` | Number of `targets`, `byStatus` counts for `ok`, `build-failed` and `skipped`, then the v1 totals across all targets: `total`, `bySeverity`, `worst`, `rulesRun`, `rulesNotRun`. |
-| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (the deepest failing kustomization the target includes, when there is one) and `causeError` (its own build error), `notRun` (rules that ran for the run but failed on this target's objects, with the reason; the text line names them) and its own `findings` and `groups`. Only an `ok` target has findings. |
+| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (the deepest failing kustomization the target includes, when there is one) and `causeError` (its own build error), `notRun` (rules that ran for the run but failed on this target's objects, with the reason; the text line names them), `selectedBy` (the changed files that reached it, in a run narrowed by a change) and its own `findings` and `groups`. Only an `ok` target has findings. |

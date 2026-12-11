@@ -2,6 +2,12 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Checking only what a change affects
+
+- A target's dependencies are computed from its kustomization files, not from the directory tree: a README next to an overlay does not select it, while a shared patch three levels up does. Every field that names a file is followed (patches, generator `files` and `envs`, `configurations`, `replacements`, and so on), and included directories recursively.
+- A deleted file still counts: the path a kustomization names is a dependency whether or not it exists, so deleting a referenced file selects the target, whose build then fails visibly.
+- `--diff-base` uses `<ref>...HEAD`, the merge-base diff a merge request shows, so commits landing on the target branch meanwhile do not widen the selection.
+
 ## 2026-12-11: Load restrictor and the broken child
 
 - `--load-restrictor none` maps to kustomize's `LoadRestrictionsNone`; the config can set it per target path, and the most specific use (the initech tenant reading a shared patch) needs only that one entry. It applies to `--manifests`, `--root` and `drift` alike, so the same overlay builds the same way everywhere.

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -360,11 +362,166 @@ func TestCheckRootSkippedFilter(t *testing.T) {
 	}
 }
 
+// TestChanged is the #50 acceptance check through the CLI: a change to one
+// tenant's patch checks only that tenant, a shared component checks every
+// overlay using it, and a README checks nothing and exits 0.
+func TestChanged(t *testing.T) {
+	tenant := gitopsRoot + "/deployables/webshop/overlays/prod/tenant/acme/resources.yaml"
+	code, out, errOut := run("check", "--root", gitopsRoot, "--changed", tenant, "--format", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	validateV2(t, []byte(out))
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 1 || !strings.HasSuffix(r.Targets[0].Path, "/acme") ||
+		strings.Join(r.Targets[0].SelectedBy, ",") != "deployables/webshop/overlays/prod/tenant/acme/resources.yaml" ||
+		strings.Join(r.Input.Changed, ",") != "deployables/webshop/overlays/prod/tenant/acme/resources.yaml" {
+		t.Errorf("report %+v", r)
+	}
+
+	var stdout, stderr bytes.Buffer
+	stdin := strings.NewReader(gitopsRoot + "/components/ip-whitelist/kongplugin.yaml\n\n" + gitopsRoot + "/README.md\n")
+	code = cli.RunEnv([]string{"check", "--root", gitopsRoot, "--changed", "-", "--color", "never"}, cli.Env{Stdout: &stdout, Stderr: &stderr, Stdin: stdin, Getenv: func(string) string { return "" }})
+	out = stdout.String()
+	if code != cli.ExitOK || strings.Count(out, "changed: components/ip-whitelist/kongplugin.yaml") != 3 || strings.Contains(out, "staging") ||
+		!strings.Contains(out, "3 targets affected by 2 changed files") {
+		t.Errorf("stdin: code %d, stderr %q\n%s", code, stderr.String(), out)
+	}
+
+	code, out, _ = run("check", "--root", gitopsRoot, "--changed", gitopsRoot+"/README.md", "--color", "never")
+	if code != cli.ExitOK || !strings.Contains(out, "No target is affected by the 1 changed file.") {
+		t.Errorf("README: code %d\n%s", code, out)
+	}
+	if code, _, errOut := run("check", "--manifests", gitopsRoot, "--changed", "x"); code != cli.ExitUsage || !strings.Contains(errOut, "need --root") {
+		t.Errorf("--changed without --root: code %d, %q", code, errOut)
+	}
+}
+
+// TestDiffBase runs --diff-base against a real git history.
+func TestDiffBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := writeRepo(t)
+	gitRun := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	gitRun("init", "-q", "-b", "main")
+	gitRun("add", ".")
+	gitRun("commit", "-q", "-m", "base")
+	gitRun("checkout", "-q", "-b", "change")
+	if err := os.WriteFile(filepath.Join(root, "web", "tenant", "globex", "kustomization.yaml"), []byte("namespace: web-globex\nresources: [../../base]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun("commit", "-q", "-am", "globex namespace")
+
+	code, out, errOut := run("check", "--root", root, "--diff-base", "main", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 1 || r.Targets[0].Path != "web/tenant/globex" || r.Input.DiffBase != "main" {
+		t.Errorf("report %+v", r)
+	}
+	// A root given through a symlink still lists its changed files:
+	// git's top level has symlinks resolved, the root does not.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err == nil {
+		code, out, errOut = run("check", "--root", link, "--diff-base", "main", "--format", "json")
+		r = report.MultiReport{}
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatalf("code %d, stderr %q: %v", code, errOut, err)
+		}
+		if !slices.Equal(r.Input.Changed, []string{"web/tenant/globex/kustomization.yaml"}) {
+			t.Errorf("symlinked root: changed %v", r.Input.Changed)
+		}
+	}
+	if code, _, errOut := run("check", "--root", root, "--diff-base", "no-such-ref"); code != cli.ExitError || !strings.Contains(errOut, "git diff") {
+		t.Errorf("bad ref: code %d, %q", code, errOut)
+	}
+	if code, _, errOut := run("check", "--root", root, "--diff-base", "--output=x"); code != cli.ExitUsage || !strings.Contains(errOut, "not a git ref") {
+		t.Errorf("option as ref: code %d, %q", code, errOut)
+	}
+
+	// A file moved away is a change to its old path, which the
+	// kustomization still names; a non-ASCII name comes through unquoted.
+	gitRun("checkout", "-q", "main")
+	gitRun("checkout", "-q", "-b", "move")
+	if err := os.MkdirAll(filepath.Join(root, "web", "base", "café"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun("mv", "web/base/deployment.yaml", "web/base/café/deployment.yaml")
+	gitRun("commit", "-q", "-m", "move")
+	code, out, errOut = run("check", "--root", root, "--diff-base", "main", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	r = report.MultiReport{}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 3 || !slices.Contains(r.Input.Changed, "web/base/café/deployment.yaml") || !slices.Contains(r.Input.Changed, "web/base/deployment.yaml") {
+		t.Errorf("moved file: changed %v, %d targets", r.Input.Changed, len(r.Targets))
+	}
+}
+
+// TestChangedEmptyStdin: an empty pipe narrows the run to nothing, says
+// so on stderr once even when "-" is given twice, and the JSON still
+// records that the run was narrowed. A changed file outside the root is
+// not listed.
+func TestChangedEmptyStdin(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := cli.RunEnv([]string{"check", "--root", gitopsRoot, "--changed", "-,-", "--changed", "/elsewhere/x.yaml", "--format", "json"},
+		cli.Env{Stdout: &stdout, Stderr: &stderr, Stdin: strings.NewReader(""), Getenv: func(string) string { return "" }})
+	if code != cli.ExitOK || strings.Count(stderr.String(), "read no paths from stdin") != 1 || !strings.Contains(stdout.String(), `"changed": []`) {
+		t.Errorf("code %d, stderr %q\n%s", code, stderr.String(), stdout.String())
+	}
+	validateV2(t, stdout.Bytes())
+}
+
 // TestTargetsMatchingNothingWarns: a --targets typo checks nothing, so it
 // must not pass silently.
 func TestTargetsMatchingNothingWarns(t *testing.T) {
 	code, out, errOut := run("check", "--root", gitopsRoot, "--targets", "deployables/*/staging", "--color", "never")
 	if code != cli.ExitOK || !strings.Contains(out, "No targets found.") || !strings.Contains(errOut, `warning: --targets "deployables/*/staging" matches none of the 4 targets`) {
 		t.Errorf("code %d, stderr %q\n%s", code, errOut, out)
+	}
+}
+
+// TestChangedAboveRoot: in a monorepo the root can be a subfolder whose
+// overlays use a base above it. A change there selects them and is listed
+// as a ../ path, not dropped and not as a machine path.
+func TestChangedAboveRoot(t *testing.T) {
+	repo := writeRepo(t)
+	root := filepath.Join(repo, "web", "tenant")
+	code, out, errOut := run("check", "--root", root, "--changed", filepath.Join(repo, "web", "base", "deployment.yaml"), "--format", "json")
+	if code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Input.Changed, []string{"../base/deployment.yaml"}) || len(r.Targets) != 3 {
+		t.Errorf("changed %v, %d targets", r.Input.Changed, len(r.Targets))
+	}
+	for _, tr := range r.Targets {
+		if !slices.Equal(tr.SelectedBy, []string{"../base/deployment.yaml"}) {
+			t.Errorf("%s selected by %v", tr.Path, tr.SelectedBy)
+		}
+	}
+	_, text, _ := run("check", "--root", root, "--changed", filepath.Join(repo, "web", "base", "deployment.yaml"), "--color", "never")
+	if !strings.Contains(text, "affected by 1 changed file") {
+		t.Errorf("header:\n%s", text)
 	}
 }

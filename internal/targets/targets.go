@@ -37,6 +37,9 @@ type Target struct {
 	Source string `json:"source"`
 	// Applications are the Argo CD Applications that deploy Path, sorted.
 	Applications []string `json:"applications,omitempty"`
+	// ApplicationFiles are the files those Applications are in, relative
+	// to the root, sorted.
+	ApplicationFiles []string `json:"applicationFiles,omitempty"`
 }
 
 // Skipped is an Application source that is not a local target, or a file
@@ -324,10 +327,14 @@ func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []S
 		if a.name != "" && !slices.Contains(t.Applications, a.name) {
 			t.Applications = append(t.Applications, a.name)
 		}
+		if !slices.Contains(t.ApplicationFiles, a.file) {
+			t.ApplicationFiles = append(t.ApplicationFiles, a.file)
+		}
 	}
 	targets := make([]Target, 0, len(byPath))
 	for _, t := range byPath {
 		sort.Strings(t.Applications)
+		sort.Strings(t.ApplicationFiles)
 		targets = append(targets, *t)
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].Path < targets[j].Path })
