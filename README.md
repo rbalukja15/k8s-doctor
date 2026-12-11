@@ -32,7 +32,7 @@ flowchart LR
 - **Rules find, the LLM explains.** Every finding comes from a deterministic rule with a stable ID. The LLM can only explain findings that exist, which is checked mechanically, and the tool is fully useful with `--no-llm`.
 - **Measured, not eyeballed.** Every rule ships with labeled positive, clean and near-miss fixtures, and detection precision/recall is published from `make eval`.
 
-More detail: [architecture](docs/architecture.md), [CLI and JSON report](docs/cli.md), [rules](docs/rules.md), [ADR-0001: stack and scope](docs/adr/0001-stack-and-scope.md), [ADR-0002: snapshot and read-only guarantees](docs/adr/0002-collector-and-snapshot.md).
+More detail: [architecture](docs/architecture.md), [CLI and JSON report](docs/cli.md), [rules](docs/rules.md), [ADR-0001: stack and scope](docs/adr/0001-stack-and-scope.md), [ADR-0002: snapshot and read-only guarantees](docs/adr/0002-collector-and-snapshot.md), [ADR-0003: generic objects and inspected config](docs/adr/0003-generic-objects-and-inspected-config.md).
 
 ## Tech stack
 

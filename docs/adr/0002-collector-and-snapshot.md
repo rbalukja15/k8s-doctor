@@ -1,6 +1,6 @@
 # ADR-0002: Collector design, snapshot schema and read-only guarantees
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [ADR-0003](0003-generic-objects-and-inspected-config.md)
 - **Date:** 2026-10-21
 - **Issue:** #6. Referenced by #7, #8, #9 and #10.
 
@@ -43,6 +43,8 @@ Invariants checked on every load:
 - Workload kinds are limited to the five above. Bare Pods are represented only in `runtime`, owned by their top-level workload (ReplicaSet resolves to Deployment, Job to CronJob).
 
 ### What never enters a snapshot
+
+ADR-0003 adds typed models for more kinds, sanitized generic objects for every other kind, and opt-in ConfigMap values ("inspected config"). The rules below still hold, with the one exception ADR-0003 names: ConfigMap values for keys the user lists under `inspect`.
 
 - Secret values. The cluster collector reads Secrets and ConfigMaps through a metadata-only client (`PartialObjectMetadata`), because a normal `list secrets` returns the data. The manifest collector drops `data` and `stringData` at parse time.
 - Environment variable literal values. Only the variable name and its source type (`value`, `configMapKeyRef`, `secretKeyRef`, `fieldRef`, ...) are kept.
