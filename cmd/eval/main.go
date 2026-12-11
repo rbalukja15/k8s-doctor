@@ -40,17 +40,6 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	if *updateDocs != "" {
-		var b strings.Builder
-		if err := rep.WriteMarkdown(&b); err != nil {
-			fail(err)
-		}
-		for _, path := range strings.Split(*updateDocs, ",") {
-			if err := eval.UpdateDoc(path, b.String()); err != nil {
-				fail(err)
-			}
-		}
-	}
 	var faith *eval.Faithfulness
 	if *withLLM {
 		var cfg *config.Config
@@ -93,7 +82,21 @@ func main() {
 		fail(err)
 	}
 	if *strict && len(rep.Mismatches) > 0 {
+		if *updateDocs != "" {
+			fmt.Fprintln(os.Stderr, "eval: fixtures mismatch, docs not updated")
+		}
 		os.Exit(1)
+	}
+	if *updateDocs != "" {
+		var b strings.Builder
+		if err := rep.WriteMarkdown(&b); err != nil {
+			fail(err)
+		}
+		for _, path := range strings.Split(*updateDocs, ",") {
+			if err := eval.UpdateDoc(path, b.String()); err != nil {
+				fail(err)
+			}
+		}
 	}
 	if faith != nil && faith.Errors > 0 && faith.Passed+faith.Rejected == 0 {
 		fail(fmt.Errorf("-llm: every provider call failed (%d errors); check the endpoint and key", faith.Errors))

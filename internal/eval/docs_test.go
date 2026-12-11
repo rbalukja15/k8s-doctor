@@ -54,4 +54,11 @@ func TestUpdateDoc(t *testing.T) {
 	if err := eval.UpdateDoc(path, "x"); err == nil {
 		t.Error("file without markers accepted")
 	}
+	_ = os.WriteFile(path, []byte("before\n"+eval.DocsStart+"\nold\n"), 0o600)
+	if err := eval.UpdateDoc(path, "x"); err == nil {
+		t.Error("file without end marker accepted")
+	}
+	if doc, _ := os.ReadFile(path); !strings.Contains(string(doc), "old") {
+		t.Errorf("file rewritten despite the error:\n%s", doc)
+	}
 }

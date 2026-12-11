@@ -26,14 +26,14 @@ A finding is counted in its rule's category. A fixture counts toward a category 
 |---|---|---|---|---|---|---|---|
 | availability | 5 | 15 | 18 | 0 | 0 | 1.00 | 1.00 |
 | drift | 2 | 4 | 3 | 0 | 0 | 1.00 | 1.00 |
-| gateway | 4 | 12 | 12 | 0 | 0 | 1.00 | 1.00 |
+| gateway | 4 | 12 | 17 | 0 | 0 | 1.00 | 1.00 |
 | hygiene | 3 | 10 | 12 | 0 | 0 | 1.00 | 1.00 |
 | images | 2 | 9 | 7 | 0 | 0 | 1.00 | 1.00 |
 | ingress | 5 | 14 | 9 | 0 | 0 | 1.00 | 1.00 |
 | probes | 2 | 8 | 3 | 0 | 0 | 1.00 | 1.00 |
 | resources | 4 | 13 | 7 | 0 | 0 | 1.00 | 1.00 |
 | security | 6 | 16 | 17 | 0 | 0 | 1.00 | 1.00 |
-| **total** | | | 88 | 0 | 0 | 1.00 | 1.00 |
+| **total** | | | 93 | 0 | 0 | 1.00 | 1.00 |
 
 False-positive rate on clean and near-miss fixtures: 0.00 (0 of 37 with an unexpected finding).
 
