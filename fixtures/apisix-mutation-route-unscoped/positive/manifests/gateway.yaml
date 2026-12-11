@@ -1,5 +1,6 @@
 # orders-write accepts POST with only a #GET scope; orders-any lists no
-# methods (all of them) and covers only GET and POST.
+# methods (all of them) and covers only GET and POST; orders-shared gets
+# its #GET-only permissions from a plugin_config.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: gateway, namespace: gw}
@@ -19,6 +20,16 @@ data:
           authz-keycloak:
             permissions: ["orders#GET", "orders#post"]
         upstream_id: orders
+      - id: orders-shared
+        uri: /orders/shared
+        methods: [DELETE]
+        plugin_config_id: read-only
+        upstream_id: orders
+    plugin_configs:
+      - id: read-only
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET"]
     upstreams:
       - id: orders
         nodes:

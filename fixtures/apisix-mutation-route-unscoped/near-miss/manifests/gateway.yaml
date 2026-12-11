@@ -1,6 +1,7 @@
 # A GET-only route with a #GET scope; the same POST route with explicit
 # POST permissions; a permission without a scope (every method); a route
-# without the authz plugin; and an apisix.yaml under a key that is not
+# without the authz plugin; one whose plugin has no permissions list
+# (lazy_load_paths decides), which this rule cannot judge; and an apisix.yaml under a key that is not
 # inspected.
 apiVersion: v1
 kind: ConfigMap
@@ -27,6 +28,12 @@ data:
         plugins:
           authz-keycloak:
             permissions: ["admin"]
+        upstream_id: orders
+      - id: lazy
+        uri: /lazy/*
+        plugins:
+          authz-keycloak:
+            lazy_load_paths: true
         upstream_id: orders
       - id: health
         uri: /healthz
