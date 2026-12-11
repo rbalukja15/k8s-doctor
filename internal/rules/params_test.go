@@ -121,6 +121,11 @@ func TestMissingParamsIsNotRunOnce(t *testing.T) {
 	if len(res.NotRun) != 1 || res.NotRun[0].Reason != "disabled in config" {
 		t.Errorf("disabled: %+v", res.NotRun)
 	}
+	// Turning a rule off gets past params it cannot accept.
+	res = newEngine(t, parse(t, "rules:\n  name-flagged:\n    enabled: false\n    params: {nmes: [b]}\n"), newNameRule()).Run(testSnapshot(snapshot.ModeManifest))
+	if len(res.NotRun) != 1 || res.NotRun[0].Reason != "disabled in config" {
+		t.Errorf("disabled with bad params: %+v", res.NotRun)
+	}
 }
 
 func TestParamFields(t *testing.T) {

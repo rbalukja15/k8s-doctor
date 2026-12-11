@@ -48,6 +48,11 @@ func NewEngine(reg *Registry, cfg *config.Config) (*Engine, error) {
 	var errs []error
 	for _, rule := range reg.All() {
 		id := rule.ID()
+		if !cfg.RuleEnabled(id) {
+			// A rule turned off is not run, so its params are not
+			// checked either: turning it off must get past them.
+			continue
+		}
 		configured, err := configure(rule, cfg.Rules[id].Params)
 		switch {
 		case errors.Is(err, ErrParamsRequired):
