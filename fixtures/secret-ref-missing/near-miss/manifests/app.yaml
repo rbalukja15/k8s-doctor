@@ -1,0 +1,53 @@
+# db comes from a SealedSecret under a template name; env comes from a
+# SealedSecret's own name after namePrefix; registry-pull is an optional
+# runtime name; maybe-missing is optional; the TLS secret is created by
+# cert-manager.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      imagePullSecrets: [{name: registry-pull}]
+      containers:
+        - name: web
+          image: registry.example.com/web:1.0
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: web-db-credentials, key: password}}
+            - name: FEATURE_TOKEN
+              valueFrom: {secretKeyRef: {name: maybe-missing, key: token, optional: true}}
+          envFrom:
+            - secretRef: {name: acme-web-env}
+      volumes:
+        - name: certs
+          secret: {secretName: acme-web-tls}
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata: {name: db}
+spec:
+  encryptedData: {password: AgBfakeciphertext}
+  template:
+    metadata: {name: web-db-credentials}
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata: {name: web-env}
+spec:
+  encryptedData: {API_KEY: AgBfakeciphertext}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations: {cert-manager.io/cluster-issuer: issuer-a}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [web.example.com]
+      secretName: acme-web-tls
+  rules:
+    - host: web.example.com

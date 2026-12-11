@@ -114,3 +114,13 @@ func TestIngressParamErrors(t *testing.T) {
 		t.Errorf("no params: %v, %+v", err, r)
 	}
 }
+
+func TestSecretRefParams(t *testing.T) {
+	if _, err := newSecretRefMissing().(secretRefMissing).WithParams(&secretRefParams{RuntimeSecrets: []string{"[bad"}}); err == nil {
+		t.Error("bad pattern accepted")
+	}
+	r, err := newSecretRefMissing().(secretRefMissing).WithParams(&secretRefParams{RuntimeSecrets: []string{"*-tls"}})
+	if err != nil || !r.(secretRefMissing).atRuntime("web-tls") || r.(secretRefMissing).atRuntime("web-db") {
+		t.Errorf("runtimeSecrets: %v", err)
+	}
+}

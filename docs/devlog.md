@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Referenced Secrets must exist (#48)
+
+- The snapshot now keeps the names behind Secret and ConfigMap references, never values: `env[].ref` and `optional` for `secretKeyRef`/`configMapKeyRef`, `envFrom`, `imagePullSecrets`, `optional` on configMap and secret volumes, and the Secret sources of projected volumes. Both collectors share the normalizer, so cluster snapshots carry them too.
+- Drift treats these as references: a tenant's `acme-webshop-db` and `globex-webshop-db` compare equal when both are the overlay's rename of `webshop-db`. A Secret a SealedSecret provides is resolved through the SealedSecret's rename.
+- `secret-ref-missing` counts a SealedSecret by the Secret it creates (template name, else its own). cert-manager TLS secrets are known only through the Ingress that asks for them, so an issuer-annotated Ingress makes its `secretName` present for every workload in the namespace, not just for itself.
+- Manifest mode only: the cluster collector can skip Secrets entirely (`SkipSecrets`), and then every reference would look missing.
+
 ## 2026-12-11: Host and TLS rules for Ingresses (#47)
 
 - `ingress-internal-host-unrestricted` resolves each `konghq.com/plugins` name the way Kong does (namespace first, then cluster plugins) and only counts an enabled plugin of type `ip-restriction`. The plugin's name means nothing: `office-ip-allow` of type `cors` restricts nobody.

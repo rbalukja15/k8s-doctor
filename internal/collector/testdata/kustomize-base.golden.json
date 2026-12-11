@@ -37,7 +37,13 @@
             "containers": [
               {
                 "name": "web",
-                "image": "ghcr.io/acme/web:latest"
+                "image": "ghcr.io/acme/web:latest",
+                "envFrom": [
+                  {
+                    "sourceType": "configMapRef",
+                    "ref": "web-config-bmdfmgm6d4"
+                  }
+                ]
               }
             ]
           }
