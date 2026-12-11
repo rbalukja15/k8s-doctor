@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
@@ -353,41 +354,71 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// narrateGroups asks for a root-cause narrative per group, one at a time:
-// there are few groups, and each prompt carries several findings.
+// narrateGroups asks for a root-cause narrative per group, with the same
+// bounded number of concurrent calls as explanations.
 func narrateGroups(ctx context.Context, provider llm.Client, groups []correlate.Group, findings []rules.Finding, reg *rules.Registry, snap snapshot.Snapshot) (map[string]string, int, error) {
 	out := map[string]string{}
+	if len(groups) == 0 {
+		return out, 0, nil
+	}
 	byID := map[string]rules.Finding{}
 	for _, f := range findings {
 		byID[f.ID] = f
 	}
-	failed := 0
-	var first error
+	type result struct {
+		id, narrative string
+		err           error
+	}
+	jobs := make(chan correlate.Group)
+	results := make(chan result, len(groups))
+	var wg sync.WaitGroup
+	for range min(llmExplanationWorkers, len(groups)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for g := range jobs {
+				fs := make([]rules.Finding, 0, len(g.FindingIDs))
+				desc := map[string]string{}
+				for _, id := range g.FindingIDs {
+					f := byID[id]
+					fs = append(fs, f)
+					if rule, ok := reg.Get(f.RuleID); ok {
+						desc[f.RuleID] = rule.Description()
+					}
+				}
+				err := ctx.Err()
+				var narrative string
+				if err == nil {
+					narrative, err = llm.NarrateGroup(ctx, provider, g, fs, desc, snap)
+				}
+				results <- result{g.ID, narrative, err}
+			}
+		}()
+	}
 	for _, g := range groups {
-		fs := make([]rules.Finding, 0, len(g.FindingIDs))
-		desc := map[string]string{}
-		for _, id := range g.FindingIDs {
-			f := byID[id]
-			fs = append(fs, f)
-			if rule, ok := reg.Get(f.RuleID); ok {
-				desc[f.RuleID] = rule.Description()
-			}
-		}
-		err := ctx.Err()
-		var narrative string
-		if err == nil {
-			narrative, err = llm.NarrateGroup(ctx, provider, g, fs, desc, snap)
-		}
-		if err != nil {
-			failed++
-			if first == nil {
-				first = err
-			}
+		jobs <- g
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+
+	// Report the first failure in group order, so the warning is stable.
+	errs := map[string]error{}
+	for r := range results {
+		if r.err != nil {
+			errs[r.id] = r.err
 			continue
 		}
-		out[g.ID] = narrative
+		out[r.id] = r.narrative
 	}
-	return out, failed, first
+	var first error
+	for _, g := range groups {
+		if err, ok := errs[g.ID]; ok {
+			first = err
+			break
+		}
+	}
+	return out, len(errs), first
 }
 
 // parseFailOn returns the threshold severity, or 0 for "none".
