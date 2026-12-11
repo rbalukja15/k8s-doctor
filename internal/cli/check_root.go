@@ -2,9 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"path"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -80,18 +78,18 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
 	}
 
-	results := checkTargets(o.root, found, reg, engine)
+	// Rule statuses depend on the config and the mode, so an empty
+	// manifest snapshot gives the list for the run. A rule that fails on
+	// one target's objects is kept on that target as notRun.
+	empty := &snapshot.Snapshot{SchemaVersion: snapshot.SchemaVersion, Mode: snapshot.ModeManifest}
+	ruleStatuses := report.Build(empty, reg, engine, engine.Run(empty), report.Options{}).Rules
+
+	results := checkTargets(o.root, found, reg, engine, ruleStatuses)
 	for _, s := range disc.Skipped {
-		tr := skippedResult(s)
-		if ok, _ := path.Match(strings.TrimSuffix(o.targets, "/"), tr.Path); ok || o.targets == "" {
+		if tr := skippedResult(s); targets.Match(o.targets, tr.Path) {
 			results = append(results, tr)
 		}
 	}
-
-	// Rule statuses depend only on the config and the mode, so an empty
-	// manifest snapshot gives the same list every target would.
-	empty := &snapshot.Snapshot{SchemaVersion: snapshot.SchemaVersion, Mode: snapshot.ModeManifest}
-	ruleStatuses := report.Build(empty, reg, engine, engine.Run(empty), report.Options{}).Rules
 
 	rep := report.NewMulti(version.Version, time.Now(),
 		report.MultiInput{Mode: snapshot.ModeManifest, Root: o.root, Filter: o.targets},
@@ -111,9 +109,15 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		return 0, err
 	}
 
-	if n := rep.Summary.ByStatus[report.TargetBuildFailed]; n > 0 && o.failOnBuildError {
-		fmt.Fprintf(env.Stderr, "check: %d %s failed to build\n", n, plural(n, "target", "targets"))
-		return ExitError, nil
+	if n := rep.Summary.ByStatus[report.TargetBuildFailed]; n > 0 {
+		if o.failOnBuildError {
+			fmt.Fprintf(env.Stderr, "check: %d %s failed to build\n", n, plural(n, "target", "targets"))
+			return ExitError, nil
+		}
+		// Say it on stderr too, so a CI log that only shows the exit code
+		// and stderr does not read a run that checked nothing as green.
+		fmt.Fprintf(env.Stderr, "warning: %d %s failed to build and %s not checked; --fail-on-build-error makes this fail the run\n",
+			n, plural(n, "target", "targets"), plural(n, "was", "were"))
 	}
 	worst, ok := rep.WorstSeverity()
 	if !ok || failOn == 0 || worst < failOn {
@@ -124,7 +128,7 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 
 // checkTargets builds and checks each target, a few at a time. Results
 // keep the order of ts.
-func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine *rules.Engine) []report.TargetResult {
+func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) []report.TargetResult {
 	results := make([]report.TargetResult, len(ts))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -133,7 +137,7 @@ func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine 
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				results[i] = checkTarget(root, ts[i], reg, engine)
+				results[i] = checkTarget(root, ts[i], reg, engine, runWide)
 			}
 		}()
 	}
@@ -145,7 +149,7 @@ func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine 
 	return results
 }
 
-func checkTarget(root string, t targets.Target, reg *rules.Registry, engine *rules.Engine) report.TargetResult {
+func checkTarget(root string, t targets.Target, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) report.TargetResult {
 	tr := report.TargetResult{Status: report.TargetOK}
 	snap, err := collector.Manifests(filepath.Join(root, filepath.FromSlash(t.Path)))
 	if err != nil {
@@ -155,15 +159,15 @@ func checkTarget(root string, t targets.Target, reg *rules.Registry, engine *rul
 		rules.ScopeIDs(res.Findings, t.Path)
 		tr = report.TargetFrom(report.Build(snap, reg, engine, res, report.Options{
 			Groups: correlate.Groups(snap, res.Findings),
-		}))
+		}), runWide)
 	}
 	tr.Path, tr.Source, tr.Applications = t.Path, t.Source, t.Applications
 	return tr
 }
 
 func skippedResult(s targets.Skipped) report.TargetResult {
-	tr := report.TargetResult{Path: s.Path, Source: s.Source, Status: report.TargetSkipped, Error: s.Reason}
-	if tr.Path == "" {
+	tr := report.TargetResult{Path: targets.CleanPath(s.Path), Source: s.Source, Status: report.TargetSkipped, Error: s.Reason}
+	if s.Path == "" {
 		tr.Path = s.File
 	}
 	if s.Application != "" {

@@ -66,8 +66,9 @@ type TargetResult struct {
 	// Path is relative to the root, with forward slashes. For a skipped
 	// Application source it is the path or chart the source names.
 	Path string `json:"path"`
-	// Source is how the target was found: argocd or leaf.
-	Source       string   `json:"source"`
+	// Source is how the target was found: argocd or leaf. It is empty for
+	// a file discovery could not read.
+	Source       string   `json:"source,omitempty"`
 	Applications []string `json:"applications,omitempty"`
 	Overlay      string   `json:"overlay,omitempty"`
 	Status       string   `json:"status"`
@@ -76,9 +77,12 @@ type TargetResult struct {
 	Error string `json:"error,omitempty"`
 	// CausedBy names the deepest failing kustomization when a target fails
 	// because of one it includes (#40).
-	CausedBy string    `json:"causedBy,omitempty"`
-	Findings []Finding `json:"findings"`
-	Groups   []Group   `json:"groups"`
+	CausedBy string `json:"causedBy,omitempty"`
+	// NotRun are rules that did not run on this target although they ran
+	// for the run as a whole: a rule that failed on its objects.
+	NotRun   []RuleNotRun `json:"notRun,omitempty"`
+	Findings []Finding    `json:"findings"`
+	Groups   []Group      `json:"groups"`
 }
 
 // NewMulti assembles a v2 report and fills its summary. rules are the rule
@@ -135,10 +139,29 @@ func NewMulti(version string, now time.Time, in MultiInput, targets []TargetResu
 	return r
 }
 
+// RuleNotRun is a rule that did not run on one target, and why.
+type RuleNotRun struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
 // TargetFrom moves a single-input report's findings and groups into a
-// target result.
-func TargetFrom(rep *Report) TargetResult {
-	return TargetResult{Status: TargetOK, Overlay: rep.Input.Overlay, Findings: rep.Findings, Groups: rep.Groups}
+// target result. Rules that did not run on it but are run in runWide, the
+// run's rule statuses, are kept as the target's NotRun.
+func TargetFrom(rep *Report, runWide []RuleStatus) TargetResult {
+	expected := map[string]bool{}
+	for _, rs := range runWide {
+		if rs.Status == StatusNotRun {
+			expected[rs.ID] = true
+		}
+	}
+	tr := TargetResult{Status: TargetOK, Overlay: rep.Input.Overlay, Findings: rep.Findings, Groups: rep.Groups}
+	for _, rs := range rep.Rules {
+		if rs.Status == StatusNotRun && !expected[rs.ID] {
+			tr.NotRun = append(tr.NotRun, RuleNotRun{ID: rs.ID, Reason: rs.Reason})
+		}
+	}
+	return tr
 }
 
 // WorstSeverity returns the most severe finding's severity across targets
@@ -206,6 +229,13 @@ func (t *textWriter) targetLine(tr TargetResult) string {
 		}
 		if worst.Valid() {
 			line += " (worst " + t.style(severityStyle[worst], worst.String()) + ")"
+		}
+		if n := len(tr.NotRun); n > 0 {
+			ids := make([]string, n)
+			for i, r := range tr.NotRun {
+				ids[i] = r.ID
+			}
+			line += " · " + t.style(yellow, fmt.Sprintf("%d %s did not run: %s", n, plural(n, "rule", "rules"), strings.Join(ids, ", ")))
 		}
 		return line
 	case TargetBuildFailed:

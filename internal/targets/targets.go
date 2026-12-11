@@ -144,11 +144,29 @@ func Filter(ts []Target, glob string) ([]Target, error) {
 	}
 	out := []Target{}
 	for _, t := range ts {
-		if ok, _ := path.Match(strings.TrimSuffix(glob, "/"), t.Path); ok {
+		if Match(glob, t.Path) {
 			out = append(out, t)
 		}
 	}
 	return out, nil
+}
+
+// Match reports whether a target path matches a --targets pattern. An
+// empty pattern matches everything; a trailing slash on the pattern is
+// ignored. The path is cleaned first, so "./apps/x" and "/apps/x" match
+// like "apps/x".
+func Match(glob, p string) bool {
+	if glob == "" {
+		return true
+	}
+	ok, _ := path.Match(strings.TrimSuffix(glob, "/"), CleanPath(p))
+	return ok
+}
+
+// CleanPath normalizes a path from an Application to the form targets
+// use: forward slashes, no leading "/" or "./".
+func CleanPath(p string) string {
+	return path.Clean(strings.TrimPrefix(filepath.ToSlash(p), "/"))
 }
 
 func isManifest(p string) bool {
@@ -266,7 +284,7 @@ func readApplications(root, file string) ([]app, []Skipped) {
 func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []Skipped) {
 	byPath := map[string]*Target{}
 	for _, a := range apps {
-		clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(a.path), "/"))
+		clean := CleanPath(a.path)
 		dir := filepath.Join(root, filepath.FromSlash(clean))
 		reason := ""
 		switch {
