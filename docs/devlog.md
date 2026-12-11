@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: APISIX routes (#51)
+
+- `internal/apisix` reads the routes and upstreams of a standalone `apisix.yaml`: uri/uris, methods, plugins (raw, so any plugin's config can be read), inline upstreams and `upstream_id`. Upstream nodes come as a list or as a `host:port` map; both read into the same host list. Placeholders stay as written.
+- The source is the snapshot's inspected section, so the rule sees exactly the values the user opted in to. A file of the overlay that is not a ConfigMap is not read yet.
+- `apisix-mutation-route-unscoped` takes the plugin name, the permissions field and the scope separator as params, so it is not tied to authz-keycloak. A permission without a scope covers every method; a route with no `methods` accepts all of them.
+- A broken `apisix.yaml` is a finding on its ConfigMap, not an error for the run.
+
 ## 2026-12-11: Inspected config values (#44, manifest mode)
 
 - `inspect.configMapKeys` opts ConfigMap keys in to keeping their values, in a separate `inspected` section. Without it, ConfigMap values are still never decoded at all. With it, every ConfigMap's data is read during the build, because a `${VAR}` may come from a key nobody inspects; only matching keys are kept, and the rest is dropped with the builder.

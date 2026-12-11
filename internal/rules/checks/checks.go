@@ -15,6 +15,7 @@ const (
 	CategorySecurity     = "security"
 	CategoryHygiene      = "hygiene"
 	CategoryIngress      = "ingress"
+	CategoryGateway      = "gateway"
 )
 
 // All returns a new instance of every built-in rule.
@@ -47,6 +48,7 @@ func All() []rules.Rule {
 		newTLSHostUncovered(),
 		newTLSSecretShared(),
 		newSecretRefMissing(),
+		newMutationRouteUnscoped(),
 	}
 }
 

@@ -1,0 +1,46 @@
+# A GET-only route with a #GET scope; the same POST route with explicit
+# POST permissions; a permission without a scope (every method); a route
+# without the authz plugin; and an apisix.yaml under a key that is not
+# inspected.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: gw}
+data:
+  apisix.yaml: |
+    routes:
+      - id: orders-read
+        uri: /orders
+        methods: [GET, HEAD]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET"]
+        upstream_id: orders
+      - id: orders-write
+        uri: /orders
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET", "orders#POST"]
+        upstream_id: orders
+      - id: admin
+        uri: /admin/*
+        plugins:
+          authz-keycloak:
+            permissions: ["admin"]
+        upstream_id: orders
+      - id: health
+        uri: /healthz
+        methods: [POST]
+        upstream_id: orders
+    upstreams:
+      - id: orders
+        nodes: {"orders.shop:8080": 1}
+    #END
+  apisix.yaml.example: |
+    routes:
+      - id: example
+        uri: /example
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: ["example#GET"]

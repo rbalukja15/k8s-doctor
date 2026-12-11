@@ -174,7 +174,15 @@ func (f *Fixture) InScope(id string) bool {
 func (f *Fixture) Snapshot() (*snapshot.Snapshot, error) {
 	dir := filepath.Join(f.Dir, ManifestsDir)
 	if _, err := os.Stat(dir); err == nil {
-		return collector.Manifests(dir)
+		var opts collector.ManifestOptions
+		if cfgPath := filepath.Join(f.Dir, ConfigFile); fileExists(cfgPath) {
+			cfg, err := config.Load(cfgPath)
+			if err != nil {
+				return nil, fmt.Errorf("fixture %s: %w", f.Name, err)
+			}
+			opts.InspectKeys = cfg.Inspect.ConfigMapKeys
+		}
+		return collector.ManifestsWith(dir, opts)
 	}
 	return snapshot.Load(filepath.Join(f.Dir, SnapshotFile))
 }
@@ -183,7 +191,7 @@ func (f *Fixture) Snapshot() (*snapshot.Snapshot, error) {
 // config.yaml when it has one, otherwise def.
 func (f *Fixture) Engine(reg *rules.Registry, def *rules.Engine) (*rules.Engine, error) {
 	path := filepath.Join(f.Dir, ConfigFile)
-	if _, err := os.Stat(path); err != nil {
+	if !fileExists(path) {
 		return def, nil
 	}
 	cfg, err := config.Load(path)
@@ -252,4 +260,9 @@ func sortKeys(ks []rules.Key) {
 		}
 		return a.FieldPath < b.FieldPath
 	})
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

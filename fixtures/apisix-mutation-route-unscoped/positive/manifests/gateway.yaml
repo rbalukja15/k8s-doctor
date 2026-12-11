@@ -1,0 +1,32 @@
+# orders-write accepts POST with only a #GET scope; orders-any lists no
+# methods (all of them) and covers only GET and POST.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: gw}
+data:
+  apisix.yaml: |
+    routes:
+      - id: orders-write
+        uri: /orders
+        methods: [POST]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET"]
+        upstream_id: orders
+      - id: orders-any
+        uris: [/orders/*]
+        plugins:
+          authz-keycloak:
+            permissions: ["orders#GET", "orders#post"]
+        upstream_id: orders
+    upstreams:
+      - id: orders
+        nodes:
+          - {host: orders.shop, port: 8080, weight: 1}
+    #END
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: broken, namespace: gw}
+data:
+  apisix.yaml: "routes: [\n"
