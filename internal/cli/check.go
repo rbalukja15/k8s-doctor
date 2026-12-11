@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
+	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/llm"
 	"github.com/rbalukja15/k8s-doctor/internal/report"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
@@ -150,6 +152,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	}
 	llmEnabled := o.llm && !o.noLLM
 	llmUsed := false
+	groups := correlate.Groups(snap, res.Findings)
+	narratives := map[string]string{}
 	if llmEnabled {
 		provider, err := llm.NewFromConfig(cfg.LLM, env.Getenv)
 		if err != nil {
@@ -157,10 +161,23 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		}
 		var failed int
 		var firstFailure error
+		// One time limit covers all LLM work. Narratives go first, with at
+		// most half of it: there are few of them and they are the most
+		// useful text, so slow explanations must not starve them, nor
+		// they the explanations.
 		ctx, cancel := context.WithTimeout(context.Background(), llmExplanationDeadline)
+		narrCtx, narrCancel := context.WithTimeout(ctx, llmExplanationDeadline/2)
+		var narrFailed int
+		var narrFailure error
+		narratives, narrFailed, narrFailure = narrateGroups(narrCtx, provider, groups, res.Findings, reg, *snap)
+		narrCancel()
 		explanations, failed, firstFailure = explainFindings(ctx, provider, res.Findings, reg, *snap)
 		cancel()
-		llmUsed = len(explanations) > 0
+		llmUsed = len(explanations) > 0 || len(narratives) > 0
+		if narrFailed > 0 {
+			fmt.Fprintf(env.Stderr, "warning: LLM narratives failed for %d of %d groups (first failure: %s); groups are shown without one\n",
+				narrFailed, len(groups), strings.TrimSpace(llm.RedactText(narrFailure.Error())))
+		}
 		if failed > 0 {
 			reason := "unknown LLM error"
 			if firstFailure != nil {
@@ -174,6 +191,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		Now:          time.Now(),
 		LLM:          llmUsed,
 		Explanations: explanations,
+		Groups:       groups,
+		Narratives:   narratives,
 	})
 
 	if o.reportPath != "" {
@@ -248,6 +267,73 @@ func explainFindings(ctx context.Context, provider llm.Client, findings []rules.
 		explanations[result.id] = result.text
 	}
 	return explanations, failed, firstFailure
+}
+
+// narrateGroups asks for a root-cause narrative per group, with the same
+// bounded number of concurrent calls as explanations.
+func narrateGroups(ctx context.Context, provider llm.Client, groups []correlate.Group, findings []rules.Finding, reg *rules.Registry, snap snapshot.Snapshot) (map[string]string, int, error) {
+	out := map[string]string{}
+	if len(groups) == 0 {
+		return out, 0, nil
+	}
+	byID := map[string]rules.Finding{}
+	for _, f := range findings {
+		byID[f.ID] = f
+	}
+	type result struct {
+		id, narrative string
+		err           error
+	}
+	jobs := make(chan correlate.Group)
+	results := make(chan result, len(groups))
+	var wg sync.WaitGroup
+	for range min(llmExplanationWorkers, len(groups)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for g := range jobs {
+				fs := make([]rules.Finding, 0, len(g.FindingIDs))
+				desc := map[string]string{}
+				for _, id := range g.FindingIDs {
+					f := byID[id]
+					fs = append(fs, f)
+					if rule, ok := reg.Get(f.RuleID); ok {
+						desc[f.RuleID] = rule.Description()
+					}
+				}
+				err := ctx.Err()
+				var narrative string
+				if err == nil {
+					narrative, err = llm.NarrateGroup(ctx, provider, g, fs, desc, snap)
+				}
+				results <- result{g.ID, narrative, err}
+			}
+		}()
+	}
+	for _, g := range groups {
+		jobs <- g
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+
+	// Report the first failure in group order, so the warning is stable.
+	errs := map[string]error{}
+	for r := range results {
+		if r.err != nil {
+			errs[r.id] = r.err
+			continue
+		}
+		out[r.id] = r.narrative
+	}
+	var first error
+	for _, g := range groups {
+		if err, ok := errs[g.ID]; ok {
+			first = err
+			break
+		}
+	}
+	return out, len(errs), first
 }
 
 // parseFailOn returns the threshold severity, or 0 for "none".

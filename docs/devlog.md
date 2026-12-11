@@ -2,6 +2,12 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Root-cause groups
+
+- Findings group by the workload they are about; a PDB finding joins the one workload its selector picks. Only groups of two or more are reported, so a lone finding stays just a finding.
+- A short table of declared relations (OOM kill plus no memory limit, HPA plus no requests, mutable tag plus stale pull policy...) names a group. The first draft took the first relation that matched. That put a critical `security-privileged` finding under "Replicas are not protected against node loss", because the same Deployment also lacked a PDB and spread. A relation now names the group only if it covers the group's worst finding; otherwise the title leads with that finding's rule.
+- The LLM writes the narrative and nothing else. The answer must name its group, may cite only that group's finding IDs, and passes the same name check as explanations. `make eval-llm` scores narratives on their own line.
+
 ## 2026-12-07: LLM explanations with a faithfulness check
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.

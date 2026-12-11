@@ -10,6 +10,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
+	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/fixtures"
 	"github.com/rbalukja15/k8s-doctor/internal/report"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
@@ -42,9 +43,11 @@ func build(t *testing.T, snap *snapshot.Snapshot, cfg *config.Config) *report.Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	return report.Build(snap, reg, engine, engine.Run(snap), report.Options{
+	res := engine.Run(snap)
+	return report.Build(snap, reg, engine, res, report.Options{
 		Version: "test",
 		Now:     time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC),
+		Groups:  correlate.Groups(snap, res.Findings),
 	})
 }
 
@@ -179,5 +182,41 @@ func TestSchemaRejectsBadReports(t *testing.T) {
 		if err := schema.Validate(doc); err == nil {
 			t.Errorf("%s: schema accepted an invalid report", name)
 		}
+	}
+}
+
+// TestGroupsInReport checks root-cause groups reach the JSON and text
+// reports without an LLM, each listing findings that exist.
+func TestGroupsInReport(t *testing.T) {
+	snap, err := snapshot.Load("../../fixtures/image-tag-mutable/positive/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := build(t, snap, nil)
+	if len(r.Groups) == 0 {
+		t.Fatal("no groups")
+	}
+	ids := map[string]bool{}
+	for _, f := range r.Findings {
+		ids[f.ID] = true
+	}
+	for _, g := range r.Groups {
+		if g.Narrative != "" || g.Title == "" || len(g.FindingIDs) < 2 {
+			t.Errorf("group %+v", g)
+		}
+		for _, id := range g.FindingIDs {
+			if !ids[id] {
+				t.Errorf("group %s lists unknown finding %s", g.ID, id)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := r.WriteText(&buf, report.TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Root causes:") || !strings.Contains(out, r.Groups[0].Title) ||
+		strings.Index(out, "Root causes:") > strings.Index(out, r.Findings[0].Message) {
+		t.Errorf("text output lacks root causes before findings:\n%s", out)
 	}
 }

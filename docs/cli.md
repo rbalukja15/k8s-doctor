@@ -65,8 +65,9 @@ The endpoint must use HTTPS; HTTP is allowed only for loopback development.
 Provider calls are disabled unless `--llm` is passed, and `--no-llm` always
 disables them. The default request timeout is 30 seconds, with three retries
 using exponential backoff; 429 responses honor `Retry-After` values up to two
-minutes and skip retrying when the requested delay is longer. The explanation
-phase has a two-minute overall deadline. Prompts use best-effort, pattern-based
+minutes and skip retrying when the requested delay is longer. All LLM calls of
+a run share a two-minute deadline; root-cause narratives run first and may use
+at most half of it. Prompts use best-effort, pattern-based
 credential redaction, include explicit instructions to treat cluster data as
 untrusted, and cap context at 32 KiB. When a workload exceeds the context
 budget, labels and selectors are trimmed first to preserve container, probe
@@ -88,6 +89,17 @@ sound answer to be rejected, which costs only the generated text.
 Provider errors and rejected answers fall back to the rule description and
 produce a warning on stderr. `input.llm` is true only when at least one generated explanation is
 included in the report. The default configuration is offline.
+
+## Root causes
+
+Findings about the same workload are grouped, and a group is reported only when it holds at least two. The grouping is deterministic and never comes from the LLM:
+
+- A finding on a workload belongs to that workload. Runtime findings (OOM kills, crashloops) already name the workload that owns the pod.
+- A finding on a PodDisruptionBudget joins the one workload the PDB selects. A PDB that selects several workloads, or none, stays a group of its own.
+- Declared relations name the group when they cover its worst finding and, for findings about containers, hit the same container (a workload-level finding such as a missing PDB joins any): for example `container-oomkilled` with `resources-memory-limit-missing` is "Memory is unbounded and the container is being OOM-killed", and `hpa-missing-requests` with `resources-requests-missing` is "The autoscaler cannot work without resource requests". The list is `correlate.Relations`. Otherwise the title names the worst finding's rule and how many more there are.
+- Groups come most severe first, then largest.
+
+Text output lists the groups under "Root causes:" before the findings, and the HTML report links each group to its findings. With `--llm`, each group also gets a short narrative. It must come back as `{"group_id", "narrative"}`, may cite only finding IDs from that group, and goes through the same name check as explanations. A rejected narrative is dropped, and the group is still shown. Without `--llm`, groups have no narrative.
 
 ## Drift
 
@@ -121,7 +133,7 @@ Codes 10–13 are distinct from 1 and 2 so a CI job can tell "the tool failed" f
 
 - what was analyzed, or for `drift` the base and target overlays;
 - a count per severity and the totals line;
-- root-cause groups, each linking to its findings (once #17 fills `groups`);
+- root-cause groups, each linking to its findings;
 - a filter bar over the findings: severity, namespace, kind, rule and a free-text search over everything a finding shows, with a count of how many match (shown when there are at least two findings);
 - the findings from most to least severe, each with its resource, rule, message, field path, evidence and explanation;
 - the rules that did not run, and why.
@@ -140,5 +152,5 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 | `input` | Mode, cluster context or path, overlay name, and whether the LLM was used. |
 | `summary` | Total, counts for all four severities, worst severity, rules run and not run. |
 | `findings` | Most severe first. Each has its stable `id`, `ruleId`, `severity`, `resource`, `fieldPath`, `message`, `evidence`, `category` and an `explanation` with `source` `rule` or `llm`. |
-| `groups` | Root-cause groups, each listing its `findingIds` (#17). Empty for now. |
+| `groups` | Root-cause groups, most severe first, each with a stable `id` (`G-` plus a hash of the workload), a `title`, the `severity` of its worst finding, its `findingIds` and, with `--llm`, a `narrative`. See [Root causes](#root-causes). |
 | `rules` | Every registered rule with its effective severity and `status` `run` or `not-run`, with a `reason` when not run. |
