@@ -56,6 +56,7 @@ func TestKongPluginLookup(t *testing.T) {
 		ingress("shop", "namespaced", map[string]string{annotationKongPlugins: "allow"}, "kong-a", false),
 		ingress("shop", "cluster", map[string]string{annotationKongPlugins: " global , global"}, "kong-a", false),
 		ingress("shop", "other-namespace", map[string]string{annotationKongPlugins: "elsewhere"}, "kong-a", false),
+		ingress("other", "same-namespace", map[string]string{annotationKongPlugins: "elsewhere"}, "kong-a", false),
 		ingress("shop", "repeated-missing", map[string]string{annotationKongPlugins: "gone,gone"}, "kong-a", false),
 	}}}
 	lookup := kongPluginLookup(s)
