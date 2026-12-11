@@ -75,6 +75,10 @@ func ParseLoadRestrictor(v string) (string, error) {
 type ManifestOptions struct {
 	// LoadRestrictor is LoadRootOnly (the default when empty) or LoadNone.
 	LoadRestrictor string
+	// InspectKeys are inspect.configMapKeys: path.Match patterns on the
+	// ConfigMap keys whose values go into the snapshot's inspected
+	// section. Empty keeps no ConfigMap value at all.
+	InspectKeys []string
 }
 
 // ManifestsWith is Manifests with build options.
@@ -104,12 +108,16 @@ func ManifestsWith(dir string, opts ManifestOptions) (*snapshot.Snapshot, error)
 		return nil, err
 	}
 	b := newBuilder()
+	b.insp = newInspector(opts.InspectKeys)
 	for _, doc := range docs {
 		if err := b.addDocument(doc); err != nil {
 			return nil, err
 		}
 	}
 	snap.Spec = b.spec()
+	if b.insp != nil {
+		snap.Inspected = b.insp.inspect(&snap.Spec)
+	}
 	if snap.Source.Overlay != nil {
 		refs := make([]string, 0, len(b.seen))
 		for r := range b.seen {
@@ -284,6 +292,8 @@ func SplitDocuments(data []byte) ([][]byte, error) {
 type builder struct {
 	s    snapshot.Spec
 	seen map[string]bool
+	// insp is nil unless ConfigMap keys are inspected.
+	insp *inspector
 }
 
 func newBuilder() *builder { return &builder{seen: map[string]bool{}} }
@@ -349,6 +359,15 @@ func (b *builder) add(tm metav1.TypeMeta, doc []byte) error {
 		var o configMapKeys
 		return decodeInto(doc, &o, func() error {
 			c := configRef(o.ObjectMeta, "", o.keys())
+			if b.insp != nil {
+				// ADR-0003 rule 3, applied after decoding: only with
+				// inspect keys configured are values read at all.
+				var v configMapValues
+				if err := json.Unmarshal(doc, &v); err != nil {
+					return err
+				}
+				b.insp.add(c.Namespace, c.Name, v.Data)
+			}
 			return b.addObject("ConfigMap", c.Namespace, c.Name, func() { b.s.ConfigMaps = append(b.s.ConfigMaps, c) })
 		})
 	case group == "" && tm.Kind == "Secret":

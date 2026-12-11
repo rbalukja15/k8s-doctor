@@ -2,6 +2,14 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Inspected config values (#44, manifest mode)
+
+- `inspect.configMapKeys` opts ConfigMap keys in to keeping their values, in a separate `inspected` section. Without it, ConfigMap values are still never decoded at all. With it, every ConfigMap's data is read during the build, because a `${VAR}` may come from a key nobody inspects; only matching keys are kept, and the rest is dropped with the builder.
+- Placeholders resolve against the containers that use the ConfigMap, through env and envFrom. A variable from a Secret or SealedSecret is `unresolved: secret`, decided from key names alone. A literal env value would resolve it, but literals are dropped when the workload is read, so it is `unresolved: unknown` with `from: literal` rather than a reason to start keeping literals.
+- The snapshot also records `env[].key` for `configMapKeyRef`/`secretKeyRef`, which resolution needs.
+- The e2e GitOps base gained `ORDERS_SERVICE_URL=${CATALOG_SERVICE_URL}/orders` and `DATABASE_URL=postgres://webshop:${DB_PASSWORD}@db:5432/shop`: one resolves from the ConfigMap, the other is `unresolved: secret` (the SealedSecret has `DB_PASSWORD`), and the stored value is `postgres://[REDACTED]@db:5432/shop`.
+- Cluster mode (`get` on the ConfigMaps in `inspect.configMaps`) is still to do.
+
 ## 2026-12-11: Referenced Secrets must exist (#48)
 
 - The snapshot now keeps the names behind Secret and ConfigMap references, never values: `env[].ref` and `optional` for `secretKeyRef`/`configMapKeyRef`, `envFrom`, `imagePullSecrets`, `optional` on configMap and secret volumes, and the Secret sources of projected volumes. Both collectors share the normalizer, so cluster snapshots carry them too.

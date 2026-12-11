@@ -32,6 +32,25 @@ type Config struct {
 	LLM LLM `json:"llm,omitzero"`
 	// Kustomize tunes kustomize builds in check --root (#39).
 	Kustomize Kustomize `json:"kustomize,omitzero"`
+	// Inspect opts in to keeping ConfigMap values (#44, ADR-0003).
+	Inspect Inspect `json:"inspect,omitzero"`
+}
+
+// Inspect names the ConfigMap values the snapshot may keep. Without it the
+// snapshot holds no ConfigMap value at all.
+type Inspect struct {
+	// ConfigMapKeys are path.Match patterns on ConfigMap keys, in both
+	// modes.
+	ConfigMapKeys []string `json:"configMapKeys,omitempty"`
+	// ConfigMaps are the ConfigMaps cluster mode may read values from;
+	// manifest mode ignores it.
+	ConfigMaps []NamespacedName `json:"configMaps,omitempty"`
+}
+
+// NamespacedName names one namespaced object.
+type NamespacedName struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
 }
 
 // Kustomize configures how targets are built.
@@ -122,6 +141,16 @@ func Parse(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: value must be none or rootOnly, got %q", i, e.Value)
 		}
 		c.Kustomize.LoadRestrictor[i].Value = v
+	}
+	for i, p := range c.Inspect.ConfigMapKeys {
+		if _, err := path.Match(p, ""); p == "" || err != nil {
+			return nil, fmt.Errorf("inspect.configMapKeys[%d]: bad pattern %q", i, p)
+		}
+	}
+	for i, r := range c.Inspect.ConfigMaps {
+		if r.Namespace == "" || r.Name == "" {
+			return nil, fmt.Errorf("inspect.configMaps[%d]: namespace and name are required", i)
+		}
 	}
 	return &c, nil
 }

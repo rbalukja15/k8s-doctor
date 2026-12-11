@@ -100,6 +100,17 @@ Provider errors and rejected answers fall back to the rule description and
 produce a warning on stderr. `input.llm` is true only when at least one generated explanation is
 included in the report. The default configuration is offline.
 
+## Inspected config values
+
+By default no ConfigMap value reaches the snapshot, only key names. Rules that need values (gateway routes, upstream URLs) get them for the keys you name:
+
+```yaml
+inspect:
+  configMapKeys: ["apisix.yaml", "*_SERVICE_URL"]   # path.Match patterns on ConfigMap keys
+```
+
+Matching values go into the snapshot's top-level `inspected` section, with URL userinfo and credential-looking query values scrubbed ([ADR-0003](adr/0003-generic-objects-and-inspected-config.md)). Each `${VAR}` placeholder in a value is resolved against the containers that use the ConfigMap: from a ConfigMap key it gets the value, from a Secret or SealedSecret it is marked `unresolved: secret` (Secret values are never read), and otherwise `unresolved: unknown`. Rules may read the section; the text, JSON and HTML reports, the LLM prompts and the `snapshot` command never print it. Manifest mode only for now: with `--cluster` the setting is ignored with a warning. `inspect.configMaps` (`{namespace, name}` entries) is accepted for the cluster mode to come.
+
 ## Root causes
 
 Findings about the same workload are grouped, and a group is reported only when it holds at least two. The grouping is deterministic and never comes from the LLM:

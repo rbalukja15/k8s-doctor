@@ -208,9 +208,9 @@ func container(c *corev1.Container) snapshot.Container {
 		switch vf := e.ValueFrom; {
 		case vf == nil:
 		case vf.SecretKeyRef != nil:
-			v.Ref, v.Optional = vf.SecretKeyRef.Name, isTrue(vf.SecretKeyRef.Optional)
+			v.Ref, v.Key, v.Optional = vf.SecretKeyRef.Name, vf.SecretKeyRef.Key, isTrue(vf.SecretKeyRef.Optional)
 		case vf.ConfigMapKeyRef != nil:
-			v.Ref, v.Optional = vf.ConfigMapKeyRef.Name, isTrue(vf.ConfigMapKeyRef.Optional)
+			v.Ref, v.Key, v.Optional = vf.ConfigMapKeyRef.Name, vf.ConfigMapKeyRef.Key, isTrue(vf.ConfigMapKeyRef.Optional)
 		}
 		out.Env = append(out.Env, v)
 	}

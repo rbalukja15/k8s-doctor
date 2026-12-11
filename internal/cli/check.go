@@ -156,11 +156,15 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		return 0, fmt.Errorf("%w: --patches needs --manifests: only manifests can be patched", errUsage)
 	}
 
-	snap, err := o.input.load()
+	cfg, err := loadConfig(o.configPath)
 	if err != nil {
 		return 0, err
 	}
-	cfg, err := loadConfig(o.configPath)
+	o.input.inspectKeys = cfg.Inspect.ConfigMapKeys
+	if o.input.cluster && len(cfg.Inspect.ConfigMapKeys) > 0 {
+		fmt.Fprintln(env.Stderr, "warning: inspect.configMapKeys is not read in cluster mode yet; the snapshot holds no ConfigMap values")
+	}
+	snap, err := o.input.load()
 	if err != nil {
 		return 0, err
 	}

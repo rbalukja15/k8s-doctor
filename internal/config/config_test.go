@@ -114,3 +114,23 @@ kustomize:
 		}
 	}
 }
+
+func TestInspect(t *testing.T) {
+	c, err := config.Parse([]byte("inspect:\n  configMapKeys: [\"*_URL\", apisix.yaml]\n  configMaps:\n    - {namespace: gw, name: apisix}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Inspect.ConfigMapKeys) != 2 || c.Inspect.ConfigMaps[0].Name != "apisix" {
+		t.Errorf("inspect %+v", c.Inspect)
+	}
+	for name, raw := range map[string]string{
+		"bad pattern":  "inspect:\n  configMapKeys: [\"[a-\"]\n",
+		"empty":        "inspect:\n  configMapKeys: [\"\"]\n",
+		"no namespace": "inspect:\n  configMaps:\n    - {name: apisix}\n",
+		"unknown key":  "inspect:\n  configMapKey: [a]\n",
+	} {
+		if _, err := config.Parse([]byte(raw)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

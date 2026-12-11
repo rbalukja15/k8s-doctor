@@ -22,6 +22,10 @@ type inputOptions struct {
 	manifests    string
 	// loadRestrictor is --load-restrictor for kustomize builds.
 	loadRestrictor string
+	// inspectKeys are inspect.configMapKeys from the config file. The
+	// snapshot command leaves them unset, so a written snapshot never
+	// holds ConfigMap values.
+	inspectKeys []string
 	// allowSnapshot is false for the snapshot command, whose output a
 	// snapshot file would merely copy.
 	allowSnapshot bool
@@ -76,7 +80,7 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 		defer cancel()
 		return collector.Cluster(ctx, clients, opts)
 	case i.manifests != "":
-		return collector.ManifestsWith(i.manifests, collector.ManifestOptions{LoadRestrictor: i.loadRestrictor})
+		return collector.ManifestsWith(i.manifests, collector.ManifestOptions{LoadRestrictor: i.loadRestrictor, InspectKeys: i.inspectKeys})
 	default:
 		return snapshot.Load(i.snapshotPath)
 	}

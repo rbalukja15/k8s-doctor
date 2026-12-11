@@ -100,7 +100,7 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		if v, ok := cfg.Kustomize.LoadRestrictorFor(t.Path); ok {
 			lr = v
 		}
-		return collector.ManifestOptions{LoadRestrictor: lr}
+		return collector.ManifestOptions{LoadRestrictor: lr, InspectKeys: cfg.Inspect.ConfigMapKeys}
 	}
 	in := report.MultiInput{Mode: snapshot.ModeManifest, Root: o.root, Filter: o.targets, DiffBase: o.diffBase}
 	var selectedBy map[string][]string

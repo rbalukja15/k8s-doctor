@@ -152,7 +152,8 @@
                   {
                     "name": "DB_PASSWORD",
                     "sourceType": "secretKeyRef",
-                    "ref": "web-db"
+                    "ref": "web-db",
+                    "key": "password"
                   },
                   {
                     "name": "POD_NAME",

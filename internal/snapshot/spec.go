@@ -239,6 +239,7 @@ type EnvVar struct {
 	// Ref names the ConfigMap or Secret of a configMapKeyRef or
 	// secretKeyRef, and Optional is its optional flag.
 	Ref      string `json:"ref,omitempty"`
+	Key      string `json:"key,omitempty"`
 	Optional bool   `json:"optional,omitempty"`
 }
 

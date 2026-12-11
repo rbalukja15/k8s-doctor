@@ -91,7 +91,8 @@
                   {
                     "name": "DB_PASSWORD",
                     "sourceType": "secretKeyRef",
-                    "ref": "api-db"
+                    "ref": "api-db",
+                    "key": "password"
                   }
                 ]
               }
