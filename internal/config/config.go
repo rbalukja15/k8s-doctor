@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 )
@@ -25,6 +27,33 @@ type Config struct {
 	// LLM configures the optional explanation provider. An empty Provider keeps
 	// the command fully offline and uses rule descriptions.
 	LLM LLM `json:"llm,omitzero"`
+	// Kustomize tunes kustomize builds in check --root (#39).
+	Kustomize Kustomize `json:"kustomize,omitzero"`
+}
+
+// Kustomize configures how targets are built.
+type Kustomize struct {
+	// LoadRestrictor overrides --load-restrictor for targets whose path,
+	// relative to the root, matches. The first matching entry wins.
+	LoadRestrictor []PathValue `json:"loadRestrictor,omitempty"`
+}
+
+// PathValue is a setting for the targets whose path matches Path, a
+// path.Match pattern ("*" does not cross "/").
+type PathValue struct {
+	Path  string `json:"path"`
+	Value string `json:"value"`
+}
+
+// LoadRestrictorFor returns the configured load restrictor for a target
+// path, and false when no entry matches.
+func (k Kustomize) LoadRestrictorFor(target string) (string, bool) {
+	for _, e := range k.LoadRestrictor {
+		if ok, _ := path.Match(strings.TrimSuffix(e.Path, "/"), target); ok {
+			return e.Value, true
+		}
+	}
+	return "", false
 }
 
 // LLM configures an OpenAI-compatible explanation provider. The endpoint and
@@ -72,6 +101,17 @@ func Parse(data []byte) (*Config, error) {
 	var c Config
 	if err := yaml.UnmarshalStrict(data, &c); err != nil {
 		return nil, err
+	}
+	for i, e := range c.Kustomize.LoadRestrictor {
+		if e.Path == "" {
+			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: path is required", i)
+		}
+		if _, err := path.Match(e.Path, ""); err != nil {
+			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: bad path pattern %q: %w", i, e.Path, err)
+		}
+		if e.Value != "none" && e.Value != "rootOnly" {
+			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: value must be none or rootOnly, got %q", i, e.Value)
+		}
 	}
 	return &c, nil
 }

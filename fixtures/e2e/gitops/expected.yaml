@@ -10,7 +10,8 @@ targets:
     status: ok
   - path: deployables/webshop/overlays/prod/tenant/globex
     status: ok
-  # Needs --load-restrictor=LoadRestrictionsNone, which arrives with #39.
+  # Builds only with --load-restrictor none (or a kustomize.loadRestrictor
+  # config entry for its path).
   - path: deployables/webshop/overlays/prod/tenant/initech
     status: build-failed
     error: "is not in or below"

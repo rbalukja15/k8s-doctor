@@ -58,6 +58,7 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--llm` | off | Send finding context with best-effort, pattern-based redaction to the configured LLM provider. Requires an `llm.provider` in the config; otherwise the command exits with a usage error. |
 | `--patches` | off | With `--manifests`, draft a suggested patch for each finding that has a template and keep only patches that pass both gates. See [Patches](#patches). |
 | `--schemas <dir>` | `$K8S_DOCTOR_SCHEMAS` or `.cache/schemas/v1.31.0-standalone-strict` | Kubernetes JSON schemas for the patch schema gate, fetched with `make schemas`. |
+| `--load-restrictor` | `rootOnly` | Kustomize load restrictor for `--manifests`, `--root` and `drift`: `rootOnly` (files only in or below the overlay, kustomize's default) or `none` (`LoadRestrictionsNone`). |
 | `--root <dir>` | | Check every kustomize target of a GitOps repository and write a v2 report. See [Targets](#targets). |
 | `--targets <pattern>` | | With `--root`, only targets whose path matches. |
 | `--fail-on-build-error` | off | With `--root`, exit 1 when any target fails to build. |
@@ -142,6 +143,17 @@ Sources that are not local targets are listed under "Skipped:" with a reason ins
 
 `check --root` builds each target on its own, up to four at a time, and runs every enabled rule on it. A target that fails to build is reported with status `build-failed` and the kustomize error, and every other target is still checked; the run fails on it (exit 1) only with `--fail-on-build-error`. Skipped sources appear as targets with status `skipped`. Text output has one line per target (`ok` with its finding count and worst severity, `build-failed` with the error on one line, or `skipped` with the reason), then each target's root causes and findings, then a totals line. `--fail-on` applies to the worst finding across all targets. Finding IDs include the target path, so the same problem in two tenants has two IDs.
 
+Some overlays read files outside their own directory (a shared patch, say) and only build with `--load-restrictor none`, as `kustomize build --load-restrictor=LoadRestrictionsNone` would. Pass the flag for every target, or name the targets in the config; the first entry whose `path` pattern matches the target path wins over the flag:
+
+```yaml
+kustomize:
+  loadRestrictor:
+    - path: "deployables/*/overlays/*/tenant/*"
+      value: none
+```
+
+When a target fails to build, k8s-doctor builds each local directory it includes (`resources` and `bases`, then `components`) on its own and follows the first one that fails, down to the deepest failing kustomization. That directory is reported as `causedBy`, relative to the root, and the target's `error` is then that directory's own error. A parent overlay that includes every tenant thus names the broken tenant. When every included directory builds, the target's own files are the problem and `causedBy` is empty.
+
 `--root` writes the v2 report ([below](#multi-target-report-v2)); single-input runs keep writing v1. It supports `--format text` and `json`, `--report`, `--config`, `--enable-rule`, `--disable-rule`, `--fail-on`, `--color` and `--explain`; HTML, `--llm` and `--patches` are single-input for now.
 
 ## Drift
@@ -207,4 +219,4 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 | `schemaVersion`, `tool`, `generatedAt`, `rules` | As in v1. |
 | `input` | Mode (`manifest`), `root` as given, the `--targets` `filter` if any, and whether the LLM was used. |
 | `summary` | Number of `targets`, `byStatus` counts for `ok`, `build-failed` and `skipped`, then the v1 totals across all targets: `total`, `bySeverity`, `worst`, `rulesRun`, `rulesNotRun`. |
-| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (#40) and its own `findings` and `groups`. Only an `ok` target has findings. |
+| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (the deepest failing kustomization the target includes, when there is one) and its own `findings` and `groups`. Only an `ok` target has findings. |

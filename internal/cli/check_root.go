@@ -51,6 +51,10 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	loadRestrictor, err := collector.ParseLoadRestrictor(o.input.loadRestrictor)
+	if err != nil {
+		return 0, fmt.Errorf("%w: --load-restrictor: %w", errUsage, err)
+	}
 	if err := checkFormat(o.format); err != nil {
 		return 0, err
 	}
@@ -80,7 +84,14 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
 	}
 
-	results := checkTargets(o.root, found, reg, engine)
+	build := func(t targets.Target) collector.ManifestOptions {
+		lr := loadRestrictor
+		if v, ok := cfg.Kustomize.LoadRestrictorFor(t.Path); ok {
+			lr = v
+		}
+		return collector.ManifestOptions{LoadRestrictor: lr}
+	}
+	results := checkTargets(o.root, found, build, reg, engine)
 	for _, s := range disc.Skipped {
 		tr := skippedResult(s)
 		if ok, _ := path.Match(strings.TrimSuffix(o.targets, "/"), tr.Path); ok || o.targets == "" {
@@ -124,7 +135,7 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 
 // checkTargets builds and checks each target, a few at a time. Results
 // keep the order of ts.
-func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine *rules.Engine) []report.TargetResult {
+func checkTargets(root string, ts []targets.Target, build func(targets.Target) collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine) []report.TargetResult {
 	results := make([]report.TargetResult, len(ts))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -133,7 +144,7 @@ func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine 
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				results[i] = checkTarget(root, ts[i], reg, engine)
+				results[i] = checkTarget(root, ts[i], build(ts[i]), reg, engine)
 			}
 		}()
 	}
@@ -145,11 +156,14 @@ func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine 
 	return results
 }
 
-func checkTarget(root string, t targets.Target, reg *rules.Registry, engine *rules.Engine) report.TargetResult {
+func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine) report.TargetResult {
 	tr := report.TargetResult{Status: report.TargetOK}
-	snap, err := collector.Manifests(filepath.Join(root, filepath.FromSlash(t.Path)))
+	snap, err := collector.ManifestsWith(filepath.Join(root, filepath.FromSlash(t.Path)), opts)
 	if err != nil {
 		tr.Status, tr.Error = report.TargetBuildFailed, err.Error()
+		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts); causeErr != nil {
+			tr.CausedBy, tr.Error = cause, causeErr.Error()
+		}
 	} else {
 		res := engine.Run(snap)
 		rules.ScopeIDs(res.Findings, t.Path)

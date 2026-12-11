@@ -314,7 +314,7 @@ func defaultSchemaDir(env Env) string {
 // draftPatches drafts and gates a patch per finding and reports on stderr
 // how many a gate suppressed.
 func draftPatches(o *checkOptions, snap *snapshot.Snapshot, engine *rules.Engine, findings []rules.Finding, env Env) (map[string]report.Patch, error) {
-	docs, err := collector.Documents(o.input.manifests)
+	docs, err := collector.DocumentsWith(o.input.manifests, collector.ManifestOptions{LoadRestrictor: o.input.loadRestrictor})
 	if err != nil {
 		return nil, err
 	}

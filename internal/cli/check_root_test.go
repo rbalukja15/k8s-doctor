@@ -196,3 +196,71 @@ func TestSchemaCommandVersions(t *testing.T) {
 		t.Errorf("schema v3: code %d", code)
 	}
 }
+
+// TestLoadRestrictor is the #39 acceptance check: the overlay that needs
+// LoadRestrictionsNone fails by default (TestCheckRootGitOps) and builds
+// with the flag or with a config entry for its path.
+func TestLoadRestrictor(t *testing.T) {
+	code, out, errOut := run("check", "--root", gitopsRoot, "--load-restrictor", "none", "--fail-on-build-error", "--color", "never")
+	if code != cli.ExitOK || strings.Contains(out, "build-failed") {
+		t.Errorf("--load-restrictor none: code %d, stderr %q\n%s", code, errOut, out)
+	}
+
+	cfg := filepath.Join(t.TempDir(), "k8s-doctor.yaml")
+	if err := os.WriteFile(cfg, []byte("kustomize:\n  loadRestrictor:\n    - path: deployables/*/overlays/prod/tenant/initech\n      value: none\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = run("check", "--root", gitopsRoot, "--config", cfg, "--fail-on-build-error", "--color", "never")
+	if code != cli.ExitOK || strings.Contains(out, "build-failed") {
+		t.Errorf("config entry: code %d, stderr %q\n%s", code, errOut, out)
+	}
+
+	initech := gitopsRoot + "/deployables/webshop/overlays/prod/tenant/initech"
+	if code, _, errOut := run("check", "--manifests", initech, "--load-restrictor", "LoadRestrictionsNone"); code != cli.ExitOK {
+		t.Errorf("--manifests: code %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut := run("drift", "--base", gitopsRoot+"/deployables/webshop/overlays/prod/tenant/acme", "--target", initech, "--load-restrictor", "none"); code == cli.ExitError || code == cli.ExitUsage {
+		t.Errorf("drift: code %d, stderr %q", code, errOut)
+	}
+	for _, args := range [][]string{
+		{"check", "--root", gitopsRoot, "--load-restrictor", "sometimes"},
+		{"check", "--manifests", initech, "--load-restrictor", "sometimes"},
+		{"check", "--snapshot", clean, "--load-restrictor", "none"},
+		{"drift", "--base", initech, "--target", initech + "/..", "--load-restrictor", "x"},
+	} {
+		if code, _, errOut := run(args...); code != cli.ExitUsage || !strings.Contains(errOut, "load-restrictor") {
+			t.Errorf("%v: code %d, stderr %q", args, code, errOut)
+		}
+	}
+}
+
+// TestCausedBy: check --root names the broken tenant on a parent overlay
+// that fails because of it.
+func TestCausedBy(t *testing.T) {
+	root := writeRepo(t)
+	all := filepath.Join(root, "web", "all")
+	if err := os.MkdirAll(all, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// acme and globex share a namespace, so give the parent only acme and
+	// the broken tenant.
+	if err := os.WriteFile(filepath.Join(all, "kustomization.yaml"), []byte("resources: [../tenant/acme, ../tenant/broken]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run("check", "--root", root, "--targets", "web/all", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	validateV2(t, []byte(out))
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 1 || r.Targets[0].Status != report.TargetBuildFailed || r.Targets[0].CausedBy != "web/tenant/broken" || !strings.Contains(r.Targets[0].Error, "missing.yaml") {
+		t.Errorf("targets %+v", r.Targets)
+	}
+	_, out, _ = run("check", "--root", root, "--targets", "web/all", "--color", "never")
+	if !strings.Contains(out, "build-failed  web/all  caused by web/tenant/broken: ") {
+		t.Errorf("text:\n%s", out)
+	}
+}
