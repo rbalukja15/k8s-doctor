@@ -75,6 +75,18 @@ func fill(v *snapshot.InspectedValue, s string) (string, string) {
 	return s, unresolved
 }
 
+// httpOrUnknownScheme reports whether a value as written is an http(s)
+// URL or might be one: its scheme is http, https, or itself a placeholder.
+// A value with no "://" is kept for the URL parse to judge.
+func httpOrUnknownScheme(v string) bool {
+	scheme, _, ok := strings.Cut(strings.TrimSpace(v), "://")
+	if !ok || strings.Contains(scheme, "${") {
+		return true
+	}
+	scheme = strings.ToLower(scheme)
+	return scheme == "http" || scheme == "https"
+}
+
 // upstreams lists the upstream addresses of the inspected URL values and
 // APISIX configs.
 func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
@@ -83,6 +95,9 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 		v := &s.Inspected[i]
 		if !matchesAny(src.URLKeys, v.Key) {
 			continue
+		}
+		if !httpOrUnknownScheme(v.Value) {
+			continue // redis://, postgres://: a backing service, not a gateway upstream
 		}
 		filled, unresolved := fill(v, v.Value)
 		u := upstream{source: v, field: "data[" + v.Key + "]", written: v.Value, unresolved: unresolved}
