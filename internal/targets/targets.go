@@ -40,11 +40,14 @@ type Target struct {
 	Applications []string `json:"applications,omitempty"`
 }
 
-// Skipped is an Application source that is not a local target.
+// Skipped is an Application source that is not a local target, or a file
+// discovery could not read.
 type Skipped struct {
+	// Source is argocd for an Application, leaf for a kustomization.
+	Source      string `json:"source"`
 	Application string `json:"application,omitempty"`
-	// File is the manifest the Application was read from, relative to the
-	// root.
+	// File is the manifest the Application was read from, or the
+	// unreadable kustomization, relative to the root.
 	File   string `json:"file"`
 	Path   string `json:"path,omitempty"`
 	Reason string `json:"reason"`
@@ -74,7 +77,7 @@ func Discover(root string) (Result, error) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && strings.HasPrefix(d.Name(), ".") {
+			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor") {
 				return filepath.SkipDir
 			}
 			if isKustomization(p) {
@@ -96,16 +99,27 @@ func Discover(root string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if len(apps) > 0 || len(res.Skipped) > 0 {
+	// Only an Application with a path makes this an Argo CD repository; a
+	// file that merely mentions argoproj.io, or a chart-only Application,
+	// must not hide the overlays.
+	if len(apps) > 0 {
 		res.Targets, res.Skipped = fromApplications(root, apps, res.Skipped)
-		return res, nil
+	} else {
+		var skipped []Skipped
+		res.Targets, skipped = leafKustomizations(root, kustomizations)
+		res.Skipped = append(res.Skipped, skipped...)
 	}
-	leaves, err := leafKustomizations(root, kustomizations)
-	if err != nil {
-		return Result{}, err
-	}
-	res.Targets = leaves
+	sortSkipped(res.Skipped)
 	return res, nil
+}
+
+func sortSkipped(s []Skipped) {
+	sort.SliceStable(s, func(i, j int) bool {
+		if s[i].File != s[j].File {
+			return s[i].File < s[j].File
+		}
+		return s[i].Application < s[j].Application
+	})
 }
 
 // Filter keeps the targets whose path matches glob, in path.Match syntax
@@ -182,6 +196,19 @@ func readApplications(root, file string) ([]app, []Skipped, error) {
 	for _, doc := range docs {
 		var a application
 		if err := json.Unmarshal(doc, &a); err != nil {
+			// A document that is an Application but not of the shape
+			// expected (spec.sources a map, a numeric path) is reported:
+			// its targets would otherwise go missing without a word.
+			var head struct {
+				APIVersion string `json:"apiVersion"`
+				Kind       string `json:"kind"`
+				Metadata   struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			}
+			if json.Unmarshal(doc, &head) == nil && head.Kind == "Application" && strings.HasPrefix(head.APIVersion, "argoproj.io/") {
+				skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: head.Metadata.Name, File: rel, Reason: "unreadable Application: " + err.Error()})
+			}
 			continue
 		}
 		if a.Kind != "Application" || !strings.HasPrefix(a.APIVersion, "argoproj.io/") {
@@ -192,17 +219,17 @@ func readApplications(root, file string) ([]app, []Skipped, error) {
 			sources = append([]appSource{*a.Spec.Source}, sources...)
 		}
 		if len(sources) == 0 {
-			skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Reason: "no source"})
+			skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: a.Metadata.Name, File: rel, Reason: "no source"})
 		}
 		for _, s := range sources {
 			switch {
 			case s.Chart != "":
-				skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Path: s.Chart, Reason: "Helm chart from a chart repository"})
+				skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: a.Metadata.Name, File: rel, Path: s.Chart, Reason: "Helm chart from a chart repository"})
 			case s.Path == "" && s.Ref != "":
 				// A ref-only source supplies values files to another
 				// source; it deploys nothing itself.
 			case s.Path == "":
-				skipped = append(skipped, Skipped{Application: a.Metadata.Name, File: rel, Reason: "source has no path"})
+				skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: a.Metadata.Name, File: rel, Reason: "source has no path"})
 			default:
 				apps = append(apps, app{name: a.Metadata.Name, file: rel, path: s.Path})
 			}
@@ -230,7 +257,7 @@ func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []S
 			reason = "Helm chart"
 		}
 		if reason != "" {
-			skipped = append(skipped, Skipped{Application: a.name, File: a.file, Path: a.path, Reason: reason})
+			skipped = append(skipped, Skipped{Source: SourceArgoCD, Application: a.name, File: a.file, Path: a.path, Reason: reason})
 			continue
 		}
 		t, ok := byPath[clean]
@@ -248,25 +275,27 @@ func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []S
 		targets = append(targets, *t)
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].Path < targets[j].Path })
-	sort.SliceStable(skipped, func(i, j int) bool {
-		if skipped[i].File != skipped[j].File {
-			return skipped[i].File < skipped[j].File
-		}
-		return skipped[i].Application < skipped[j].Application
-	})
 	return targets, skipped
 }
 
 // leafKustomizations returns every kustomization under root that no other
 // one references through resources, components or bases. Components are
-// never targets: they cannot be built on their own.
-func leafKustomizations(root string, dirs []string) ([]Target, error) {
+// never targets: they cannot be built on their own. A kustomization that
+// does not parse is skipped with the reason, and the rest are still read.
+func leafKustomizations(root string, dirs []string) ([]Target, []Skipped) {
 	referenced := map[string]bool{}
 	component := map[string]bool{}
+	unreadable := map[string]bool{}
+	var skipped []Skipped
 	for _, dir := range dirs {
 		k, err := readRefs(dir)
 		if err != nil {
-			return nil, err
+			unreadable[dir] = true
+			skipped = append(skipped, Skipped{
+				Source: SourceLeaf, File: relPath(root, filepath.Join(dir, collector.KustomizationFile(dir))),
+				Path: relPath(root, dir), Reason: "unreadable kustomization: " + err.Error(),
+			})
+			continue
 		}
 		if k.Component {
 			component[dir] = true
@@ -280,13 +309,13 @@ func leafKustomizations(root string, dirs []string) ([]Target, error) {
 	}
 	targets := []Target{}
 	for _, dir := range dirs {
-		if referenced[filepath.Clean(dir)] || component[dir] {
+		if referenced[filepath.Clean(dir)] || component[dir] || unreadable[dir] {
 			continue
 		}
 		targets = append(targets, Target{Path: relPath(root, dir), Source: SourceLeaf})
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].Path < targets[j].Path })
-	return targets, nil
+	return targets, skipped
 }
 
 // isRemote reports whether a kustomization reference is a URL rather than

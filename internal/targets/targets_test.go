@@ -239,3 +239,72 @@ func TestFilter(t *testing.T) {
 		t.Error("bad pattern accepted")
 	}
 }
+
+// TestLeavesDespiteArgoNoise: a template that mentions argoproj.io and a
+// chart-only Application are reported, and the overlays are still found.
+func TestLeavesDespiteArgoNoise(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"overlay/kustomization.yaml": kustomization,
+		"chart/templates/app.yaml":   "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: {{ .Values.name }}}\n",
+		"argo/cache.yaml":            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: cache}\nspec:\n  source: {repoURL: https://charts.example.com, chart: redis}\n",
+		"node_modules/x/app.yaml":    "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: vendored}\nspec:\n  source: {path: overlay}\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) || res.Targets[0].Source != targets.SourceLeaf {
+		t.Errorf("targets = %+v", res.Targets)
+	}
+	if len(res.Skipped) != 2 || res.Skipped[0].File != "argo/cache.yaml" || !strings.HasPrefix(res.Skipped[1].Reason, "unreadable YAML") {
+		t.Errorf("skipped = %+v", res.Skipped)
+	}
+}
+
+// TestBrokenKustomizationIsSkipped: one kustomization that does not parse
+// is reported, and every other one is still read.
+func TestBrokenKustomizationIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"good/kustomization.yaml":   kustomization,
+		"broken/kustomization.yaml": "resources: [\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"good"}) {
+		t.Errorf("targets = %v", got)
+	}
+	want := targets.Skipped{Source: targets.SourceLeaf, File: "broken/kustomization.yaml", Path: "broken"}
+	if len(res.Skipped) != 1 || !strings.HasPrefix(res.Skipped[0].Reason, "unreadable kustomization") {
+		t.Fatalf("skipped = %+v", res.Skipped)
+	}
+	res.Skipped[0].Reason = ""
+	if res.Skipped[0] != want {
+		t.Errorf("skipped = %+v", res.Skipped[0])
+	}
+}
+
+// TestMisshapenApplicationIsSkipped: an Application that parses as YAML
+// but not into the expected shape is reported, not dropped.
+func TestMisshapenApplicationIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"apps/kustomization.yaml": kustomization,
+		"argo/apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: good}\nspec:\n  source: {path: apps}\n" +
+			"---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: odd}\nspec:\n  sources: {path: apps}\n" +
+			"---\napiVersion: argoproj.io/v1alpha1\nkind: AppProject\nmetadata: {name: shop}\nspec: {sourceRepos: {a: b}}\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"apps"}) {
+		t.Errorf("targets = %v", got)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Application != "odd" || !strings.HasPrefix(res.Skipped[0].Reason, "unreadable Application") {
+		t.Errorf("skipped = %+v", res.Skipped)
+	}
+}
