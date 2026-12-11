@@ -120,11 +120,8 @@ func TestSelectDeletedFiles(t *testing.T) {
 		filepath.Join(root, "overlay/raw/deleted.yaml"),
 	}) {
 		got[s.Path] = strings.Join(s.Because, ",")
-		if s.Err != nil {
-			got[s.Path] = "error"
-		}
 	}
-	want := map[string]string{"plain": "plain/deleted.yaml", "overlay": "overlay/raw/deleted.yaml", "broken": "error"}
+	want := map[string]string{"plain": "plain/deleted.yaml", "overlay": "overlay/raw/deleted.yaml", "broken": ""}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

@@ -185,12 +185,10 @@ func canon(p string) string {
 type Selection struct {
 	Target
 	// Because are the changed files that reach the target, relative to
-	// the root.
+	// the root. It is empty for a target whose build files cannot be
+	// read: such a target is always selected, so a broken overlay is
+	// never silently left out, and its build reports the error.
 	Because []string
-	// Err is set when the target's build files cannot be read. The target
-	// is then selected anyway, so a broken overlay is never silently left
-	// out; its build reports the error.
-	Err error
 }
 
 // Select returns the targets that changed files reach, in the order of ts.
@@ -227,7 +225,7 @@ func Select(root string, ts []Target, changed []string) []Selection {
 			continue
 		}
 		sort.Strings(because)
-		out = append(out, Selection{Target: t, Because: slices.Compact(because), Err: err})
+		out = append(out, Selection{Target: t, Because: slices.Compact(because)})
 	}
 	return out
 }

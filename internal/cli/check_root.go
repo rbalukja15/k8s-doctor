@@ -108,9 +108,14 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		// Only files under the root are listed: one outside it (elsewhere
+		// in a monorepo) has no stable path to show, and only reaches a
+		// target through a ../ reference, which Select matches anyway.
 		in.Changed = make([]string, 0, len(changed))
 		for _, c := range changed {
-			in.Changed = append(in.Changed, relToRoot(o.root, c))
+			if r, ok := relToRoot(o.root, c); ok {
+				in.Changed = append(in.Changed, r)
+			}
 		}
 		selectedBy = map[string][]string{}
 		found = found[:0:0]
@@ -225,11 +230,16 @@ func skippedResult(s targets.Skipped) report.TargetResult {
 // top level.
 func changedFiles(o *checkOptions, env Env) ([]string, error) {
 	var out []string
+	stdinRead := false
 	for _, c := range o.changed {
 		if c != "-" {
 			out = append(out, c)
 			continue
 		}
+		if stdinRead {
+			continue
+		}
+		stdinRead = true
 		read := 0
 		if env.Stdin != nil {
 			sc := bufio.NewScanner(env.Stdin)
@@ -284,14 +294,13 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// relToRoot shows a changed path relative to the root when it is inside it.
-func relToRoot(root, p string) string {
+// relToRoot returns a changed path relative to the root, and false when it
+// is outside the root.
+func relToRoot(root, p string) (string, bool) {
 	absRoot, err1 := filepath.Abs(root)
 	absP, err2 := filepath.Abs(p)
-	if err1 == nil && err2 == nil {
-		if r, ok := targets.RelTo(absRoot, absP); ok {
-			return r
-		}
+	if err1 != nil || err2 != nil {
+		return "", false
 	}
-	return filepath.ToSlash(p)
+	return targets.RelTo(absRoot, absP)
 }

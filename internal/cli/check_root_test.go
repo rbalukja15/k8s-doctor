@@ -450,12 +450,14 @@ func TestDiffBase(t *testing.T) {
 }
 
 // TestChangedEmptyStdin: an empty pipe narrows the run to nothing, says
-// so on stderr, and the JSON still records that the run was narrowed.
+// so on stderr once even when "-" is given twice, and the JSON still
+// records that the run was narrowed. A changed file outside the root is
+// not listed.
 func TestChangedEmptyStdin(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := cli.RunEnv([]string{"check", "--root", gitopsRoot, "--changed", "-", "--format", "json"},
+	code := cli.RunEnv([]string{"check", "--root", gitopsRoot, "--changed", "-,-", "--changed", "/elsewhere/x.yaml", "--format", "json"},
 		cli.Env{Stdout: &stdout, Stderr: &stderr, Stdin: strings.NewReader(""), Getenv: func(string) string { return "" }})
-	if code != cli.ExitOK || !strings.Contains(stderr.String(), "read no paths from stdin") || !strings.Contains(stdout.String(), `"changed": []`) {
+	if code != cli.ExitOK || strings.Count(stderr.String(), "read no paths from stdin") != 1 || !strings.Contains(stdout.String(), `"changed": []`) {
 		t.Errorf("code %d, stderr %q\n%s", code, stderr.String(), stdout.String())
 	}
 	validateV2(t, stdout.Bytes())
