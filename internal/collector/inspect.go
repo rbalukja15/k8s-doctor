@@ -93,10 +93,11 @@ func splitRef(ref string) (namespace, name string) {
 
 // resolve finds where the variable comes from in the containers that use
 // the ConfigMap (or, when none does, in every container of its namespace):
-// an env entry of that name, else an envFrom source with that key. The
-// first container that has it wins, in snapshot order.
+// an env entry of that name, else an envFrom source with that key after
+// its prefix. When the containers disagree, nothing is guessed and the
+// placeholder is unknown. A value is copied out only from a key that
+// inspect.configMapKeys names.
 func (in *inspector) resolve(spec *snapshot.Spec, namespace, configMap, name string) snapshot.Placeholder {
-	unknown := snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown}
 	var users, all []*snapshot.Container
 	for i := range spec.Workloads {
 		w := &spec.Workloads[i]
@@ -112,42 +113,71 @@ func (in *inspector) resolve(spec *snapshot.Spec, namespace, configMap, name str
 	if len(users) == 0 {
 		users = all
 	}
+	var found []snapshot.Placeholder
 	for _, c := range users {
-		for _, e := range c.Env {
-			if e.Name != name {
-				continue
-			}
-			switch e.SourceType {
-			case "configMapKeyRef":
-				if v, ok := in.values[namespace+"/"+e.Ref][e.Key]; ok {
-					return snapshot.Placeholder{Name: name, Value: scrubString(v), From: "ConfigMap/" + namespace + "/" + e.Ref + ":" + e.Key}
-				}
-				unknown.From = "ConfigMap/" + namespace + "/" + e.Ref + ":" + e.Key
-				return unknown
-			case "secretKeyRef":
-				return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedSecret, From: "Secret/" + namespace + "/" + e.Ref + ":" + e.Key}
-			case "value":
-				// Literal env values are dropped when the workload is read.
-				unknown.From = "literal"
-				return unknown
-			default:
-				return unknown
-			}
+		if p, ok := in.fromContainer(spec, c, namespace, name); ok && !slices.Contains(found, p) {
+			found = append(found, p)
 		}
-		for _, e := range c.EnvFrom {
-			switch e.SourceType {
-			case "configMapRef":
-				if v, ok := in.values[namespace+"/"+e.Ref][name]; ok {
-					return snapshot.Placeholder{Name: name, Value: scrubString(v), From: "ConfigMap/" + namespace + "/" + e.Ref + ":" + name}
-				}
-			case "secretRef":
-				if secretHasKey(spec, namespace, e.Ref, name) {
-					return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedSecret, From: "Secret/" + namespace + "/" + e.Ref + ":" + name}
-				}
+	}
+	switch len(found) {
+	case 0:
+		return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown}
+	case 1:
+		return found[0]
+	}
+	return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown, From: "ambiguous: containers set it differently"}
+}
+
+// fromContainer resolves the variable from one container, and false when
+// the container does not set it.
+func (in *inspector) fromContainer(spec *snapshot.Spec, c *snapshot.Container, namespace, name string) (snapshot.Placeholder, bool) {
+	fromConfigMap := func(ref, key string) snapshot.Placeholder {
+		from := "ConfigMap/" + namespace + "/" + ref + ":" + key
+		v, ok := in.values[namespace+"/"+ref][key]
+		switch {
+		case !ok:
+			return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown, From: from}
+		case !in.matches(key):
+			return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedNotInspected, From: from}
+		}
+		return snapshot.Placeholder{Name: name, Value: scrubString(v), From: from}
+	}
+	for _, e := range c.Env {
+		if e.Name != name {
+			continue
+		}
+		switch e.SourceType {
+		case "configMapKeyRef":
+			return fromConfigMap(e.Ref, e.Key), true
+		case "secretKeyRef":
+			return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedSecret, From: "Secret/" + namespace + "/" + e.Ref + ":" + e.Key}, true
+		case "value":
+			// Literal env values are dropped when the workload is read.
+			return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown, From: "literal"}, true
+		default:
+			return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedUnknown, From: e.SourceType}, true
+		}
+	}
+	// envFrom sources are applied in order and a later one wins, so the
+	// last one that has the key is the source.
+	for j := len(c.EnvFrom) - 1; j >= 0; j-- {
+		e := c.EnvFrom[j]
+		key, ok := strings.CutPrefix(name, e.Prefix)
+		if !ok {
+			continue
+		}
+		switch e.SourceType {
+		case "configMapRef":
+			if _, has := in.values[namespace+"/"+e.Ref][key]; has {
+				return fromConfigMap(e.Ref, key), true
+			}
+		case "secretRef":
+			if secretHasKey(spec, namespace, e.Ref, key) {
+				return snapshot.Placeholder{Name: name, Unresolved: snapshot.UnresolvedSecret, From: "Secret/" + namespace + "/" + e.Ref + ":" + key}, true
 			}
 		}
 	}
-	return unknown
+	return snapshot.Placeholder{}, false
 }
 
 func podContainers(p *snapshot.PodSpec) []*snapshot.Container {

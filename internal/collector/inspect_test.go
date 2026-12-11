@@ -101,11 +101,11 @@ spec:
         - name: routes
           configMap: {name: gateway}
 `})
-	s, err := collector.ManifestsWith(dir, collector.ManifestOptions{InspectKeys: []string{"*.yaml"}})
+	s, err := collector.ManifestsWith(dir, collector.ManifestOptions{InspectKeys: []string{"*.yaml", "auth"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Inspected) != 1 {
+	if len(s.Inspected) != 2 || s.Inspected[0].Key != "routes.yaml" {
 		t.Fatalf("inspected %+v", s.Inspected)
 	}
 	want := []snapshot.Placeholder{
@@ -119,5 +119,102 @@ spec:
 	}
 	if strings.Contains(string(marshal(t, s)), "literal-value-never-read") {
 		t.Error("a literal env value reached the snapshot")
+	}
+}
+
+// TestPlaceholderNotInspected: a placeholder filled from a key the user did
+// not name is not copied out; the source is still named.
+func TestPlaceholderNotInspected(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"all.yaml": `apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: gw}
+data:
+  AUTH_URL: "https://auth.example.com/?h=${API_HEADER}"
+  API_HEADER: header-value-not-inspected
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gateway, namespace: gw}
+spec:
+  selector: {matchLabels: {app: gw}}
+  template:
+    metadata: {labels: {app: gw}}
+    spec:
+      containers:
+        - name: gw
+          image: registry.example.com/gw:1.0
+          envFrom: [{configMapRef: {name: gateway}}]
+`})
+	s, err := collector.ManifestsWith(dir, collector.ManifestOptions{InspectKeys: []string{"*_URL"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []snapshot.Placeholder{{Name: "API_HEADER", Unresolved: "not-inspected", From: "ConfigMap/gw/gateway:API_HEADER"}}
+	if len(s.Inspected) != 1 || !slices.Equal(s.Inspected[0].Placeholders, want) {
+		t.Errorf("inspected %+v", s.Inspected)
+	}
+	if strings.Contains(string(marshal(t, s)), "header-value-not-inspected") {
+		t.Error("a value of a key that is not inspected reached the snapshot")
+	}
+}
+
+// TestPlaceholderPrefixAndAmbiguity: envFrom's prefix is honored, and two
+// containers that set the variable differently make it unknown instead of
+// a guess.
+func TestPlaceholderPrefixAndAmbiguity(t *testing.T) {
+	dir := t.TempDir()
+	deploy := func(name, env string) string {
+		return `---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ` + name + `, namespace: gw}
+spec:
+  selector: {matchLabels: {app: ` + name + `}}
+  template:
+    metadata: {labels: {app: ` + name + `}}
+    spec:
+      containers:
+        - name: c
+          image: registry.example.com/gw:1.0
+          volumeMounts: [{name: cfg, mountPath: /cfg}]
+` + env + `
+      volumes: [{name: cfg, configMap: {name: gateway}}]
+`
+	}
+	writeFiles(t, dir, map[string]string{"all.yaml": `apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: gw}
+data:
+  routes.yaml: "${APP_HOST_URL} ${HOST_URL} ${SPLIT_URL}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hosts, namespace: gw}
+data:
+  HOST_URL: http://catalog:8080
+  OTHER_URL: http://other:8080
+` + deploy("a", `          envFrom: [{prefix: APP_, configMapRef: {name: hosts}}]
+          env:
+            - name: SPLIT_URL
+              valueFrom: {configMapKeyRef: {name: hosts, key: HOST_URL}}`) +
+		deploy("b", `          env:
+            - name: SPLIT_URL
+              valueFrom: {configMapKeyRef: {name: hosts, key: OTHER_URL}}`)})
+	s, err := collector.ManifestsWith(dir, collector.ManifestOptions{InspectKeys: []string{"*.yaml", "*_URL"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(s.Inspected, func(v snapshot.InspectedValue) bool { return v.Key == "routes.yaml" })
+	if i < 0 {
+		t.Fatalf("inspected %+v", s.Inspected)
+	}
+	want := []snapshot.Placeholder{
+		{Name: "APP_HOST_URL", Value: "http://catalog:8080", From: "ConfigMap/gw/hosts:HOST_URL"},
+		{Name: "HOST_URL", Unresolved: "unknown"},
+		{Name: "SPLIT_URL", Unresolved: "unknown", From: "ambiguous: containers set it differently"},
+	}
+	if got := s.Inspected[i].Placeholders; !slices.Equal(got, want) {
+		t.Errorf("placeholders\n got %+v\nwant %+v", got, want)
 	}
 }
