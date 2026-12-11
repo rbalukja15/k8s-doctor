@@ -161,8 +161,8 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		return 0, err
 	}
 	o.input.inspectKeys = cfg.Inspect.ConfigMapKeys
-	if o.input.cluster && len(cfg.Inspect.ConfigMapKeys) > 0 {
-		fmt.Fprintln(env.Stderr, "warning: inspect.configMapKeys is not read in cluster mode yet; the snapshot holds no ConfigMap values")
+	if o.input.cluster && (len(cfg.Inspect.ConfigMapKeys) > 0 || len(cfg.Inspect.ConfigMaps) > 0) {
+		fmt.Fprintln(env.Stderr, "warning: inspect (configMapKeys, configMaps) is not read in cluster mode yet; the snapshot holds no ConfigMap values")
 	}
 	snap, err := o.input.load()
 	if err != nil {

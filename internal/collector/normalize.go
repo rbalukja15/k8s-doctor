@@ -217,9 +217,9 @@ func container(c *corev1.Container) snapshot.Container {
 	for _, e := range c.EnvFrom {
 		switch {
 		case e.SecretRef != nil:
-			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "secretRef", Ref: e.SecretRef.Name, Optional: isTrue(e.SecretRef.Optional)})
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "secretRef", Ref: e.SecretRef.Name, Prefix: e.Prefix, Optional: isTrue(e.SecretRef.Optional)})
 		case e.ConfigMapRef != nil:
-			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "configMapRef", Ref: e.ConfigMapRef.Name, Optional: isTrue(e.ConfigMapRef.Optional)})
+			out.EnvFrom = append(out.EnvFrom, snapshot.EnvFromSource{SourceType: "configMapRef", Ref: e.ConfigMapRef.Name, Prefix: e.Prefix, Optional: isTrue(e.ConfigMapRef.Optional)})
 		}
 	}
 	return out
