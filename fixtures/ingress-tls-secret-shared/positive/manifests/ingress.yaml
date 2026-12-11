@@ -1,0 +1,23 @@
+# Two Ingresses put three hosts on one certificate.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [shop.example.com, www.shop.example.com]
+      secretName: shared-tls
+  rules:
+    - host: shop.example.com
+    - host: www.shop.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: api, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  tls:
+    - hosts: [api.example.com]
+      secretName: shared-tls
+  rules:
+    - host: api.example.com

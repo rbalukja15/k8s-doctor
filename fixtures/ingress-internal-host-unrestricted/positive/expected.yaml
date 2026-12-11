@@ -1,0 +1,14 @@
+description: "Internal hosts with no plugin, with a plugin named like an allowlist but of another type, and with a disabled ip-restriction plugin."
+kind: positive
+rules:
+  - ingress-internal-host-unrestricted
+findings:
+  - rule: ingress-internal-host-unrestricted
+    resource: Ingress/shop/admin
+    field: metadata.annotations[konghq.com/plugins]
+  - rule: ingress-internal-host-unrestricted
+    resource: Ingress/shop/ops
+    field: metadata.annotations[konghq.com/plugins]
+  - rule: ingress-internal-host-unrestricted
+    resource: Ingress/shop/legacy
+    field: metadata.annotations[konghq.com/plugins]

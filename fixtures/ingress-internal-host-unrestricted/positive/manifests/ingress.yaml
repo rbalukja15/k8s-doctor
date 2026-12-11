@@ -1,0 +1,45 @@
+# admin has no plugins at all; ops names a plugin that is not ip-restriction;
+# legacy names a disabled ip-restriction plugin.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: admin, namespace: shop}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: admin.internal.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops
+  namespace: shop
+  annotations: {konghq.com/plugins: ops-ip-allow}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: shop.example.com
+    - host: ops.internal.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: ops-ip-allow, namespace: shop}
+plugin: rate-limiting
+config: {minute: 60}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: legacy
+  namespace: shop
+  annotations: {konghq.com/plugins: legacy-ip-allow}
+spec:
+  ingressClassName: kong-a
+  rules:
+    - host: legacy.internal.example.com
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: {name: legacy-ip-allow, namespace: shop}
+plugin: ip-restriction
+disabled: true
+config: {allow: [192.0.2.0/24]}

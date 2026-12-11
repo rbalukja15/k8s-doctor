@@ -1,0 +1,11 @@
+description: "A routed host missing from tls, and a two-label host under a one-label wildcard."
+kind: positive
+rules:
+  - ingress-tls-host-uncovered
+findings:
+  - rule: ingress-tls-host-uncovered
+    resource: Ingress/shop/shop
+    field: spec.rules[host=api.example.com].host
+  - rule: ingress-tls-host-uncovered
+    resource: Ingress/shop/shop
+    field: spec.rules[host=a.b.shop.example.com].host
