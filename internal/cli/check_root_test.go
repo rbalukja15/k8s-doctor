@@ -239,6 +239,9 @@ func TestLoadRestrictor(t *testing.T) {
 	if code, _, errOut := run("drift", "--base", gitopsRoot+"/deployables/webshop/overlays/prod/tenant/acme", "--target", initech, "--load-restrictor", "none"); code == cli.ExitError || code == cli.ExitUsage {
 		t.Errorf("drift: code %d, stderr %q", code, errOut)
 	}
+	if code, _, _ := run("drift", "--base", gitopsRoot+"/deployables/webshop/overlays/prod/tenant/acme", "--target", initech); code != cli.ExitError {
+		t.Errorf("drift without --load-restrictor should fail to build initech: code %d", code)
+	}
 	for _, args := range [][]string{
 		{"check", "--root", gitopsRoot, "--load-restrictor", "sometimes"},
 		{"check", "--manifests", initech, "--load-restrictor", "sometimes"},
