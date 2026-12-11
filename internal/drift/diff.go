@@ -293,7 +293,7 @@ var references = []struct {
 		return ""
 	}},
 	{regexp.MustCompile(`^(.*\.imagePullSecrets\[\d+\])$`), func(map[string]string, string) string { return "Secret" }},
-	{regexp.MustCompile(`^(.*\.projectedSecrets\[\d+\])\.name$`), func(map[string]string, string) string { return "Secret" }},
+	{regexp.MustCompile(`^(.*\.projectedSecrets\[\d+\])\.secret$`), func(map[string]string, string) string { return "Secret" }},
 }
 
 // fields flattens an object and rewrites references to renamed objects in

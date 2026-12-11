@@ -159,7 +159,9 @@ type Volume struct {
 
 // ProjectedSecret is one Secret source of a projected volume.
 type ProjectedSecret struct {
-	Name     string `json:"name"`
+	// Name is serialized as "secret", not "name": drift keys list entries
+	// by a name field, and this one is a reference that tenants rename.
+	Name     string `json:"secret"`
 	Optional bool   `json:"optional,omitempty"`
 }
 
