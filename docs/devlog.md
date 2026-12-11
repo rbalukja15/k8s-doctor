@@ -2,6 +2,11 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Published eval table (#22)
+
+- README.md and docs/evaluation.md carry the detection table between markers; `make eval-docs` rewrites both from `make eval`, and `TestDocsMatchEval` fails when either is stale, so the numbers cannot drift from the fixtures.
+- The LLM pass rate is not generated: it needs a provider and costs a call per finding. The README quotes the recorded stub run and says no real model has been measured.
+
 ## 2026-12-11: Gateway upstreams (#52, manifest mode)
 
 - Upstreams come from two places: inspected `*_URL` values (one URL each) and APISIX upstream nodes, inline on routes or listed. `${VAR}`s are filled from the inspected section's resolved placeholders; one from a Secret makes the upstream unverified rather than guessed.

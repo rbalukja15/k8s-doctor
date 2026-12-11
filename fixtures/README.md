@@ -45,7 +45,7 @@ Matching is exact on rule + resource + field, the same inputs as the stable find
 
 1. Create `fixtures/<rule-id>/positive/` and `fixtures/<rule-id>/near-miss/` with a `snapshot.json` and `expected.yaml` each, scoped to the rule with `rules:`.
 2. Make sure `clean/` fixtures still pass, or extend them if the rule covers a resource kind they lack.
-3. Run `make test`. `TestEveryRuleHasFixtures` fails if a registered rule has no positive, clean or near-miss fixture.
+3. Run `make eval-docs` to refresh the published results tables, then `make test`. `TestEveryRuleHasFixtures` fails if a registered rule has no positive, clean or near-miss fixture, and `TestDocsMatchEval` fails if the tables in README.md and docs/evaluation.md are stale.
 
 ## End-to-end layouts
 

@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/config"
@@ -31,6 +32,7 @@ func main() {
 	strict := flag.Bool("strict", false, "exit 1 if any finding is missing or unexpected")
 	withLLM := flag.Bool("llm", false, "also explain every finding with the configured LLM and report the faithfulness pass rate")
 	configPath := flag.String("config", "", "config file with the llm block (default: .k8s-doctor.yaml when present)")
+	updateDocs := flag.String("update-docs", "", "comma-separated Markdown files whose generated results section to rewrite (make eval-docs)")
 	flag.Parse()
 
 	reg := checks.Registry()
@@ -79,8 +81,25 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	if *updateDocs != "" && len(rep.Mismatches) > 0 {
+		// A table with misses or false positives must not become the
+		// published baseline, strict or not.
+		fmt.Fprintln(os.Stderr, "eval: fixtures mismatch, docs not updated")
+		os.Exit(1)
+	}
 	if *strict && len(rep.Mismatches) > 0 {
 		os.Exit(1)
+	}
+	if *updateDocs != "" {
+		var b strings.Builder
+		if err := rep.WriteMarkdown(&b); err != nil {
+			fail(err)
+		}
+		for _, path := range strings.Split(*updateDocs, ",") {
+			if err := eval.UpdateDoc(path, b.String()); err != nil {
+				fail(err)
+			}
+		}
 	}
 	if faith != nil && faith.Errors > 0 && faith.Passed+faith.Rejected == 0 {
 		fail(fmt.Errorf("-llm: every provider call failed (%d errors); check the endpoint and key", faith.Errors))
