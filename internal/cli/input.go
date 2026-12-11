@@ -20,6 +20,8 @@ type inputOptions struct {
 	skipSecrets  bool
 	timeout      time.Duration
 	manifests    string
+	// loadRestrictor is --load-restrictor for kustomize builds.
+	loadRestrictor string
 	// allowSnapshot is false for the snapshot command, whose output a
 	// snapshot file would merely copy.
 	allowSnapshot bool
@@ -37,6 +39,7 @@ func (i *inputOptions) register(fs *flag.FlagSet, allowSnapshot bool) {
 	fs.BoolVar(&i.skipSecrets, "skip-secrets", false, "with --cluster, do not list Secrets, so the identity needs no access to them")
 	fs.DurationVar(&i.timeout, "timeout", 2*time.Minute, "time limit for collecting from the cluster")
 	fs.StringVar(&i.manifests, "manifests", "", "read a folder of plain manifests, or a kustomize overlay built in-process")
+	fs.StringVar(&i.loadRestrictor, "load-restrictor", collector.LoadRootOnly, "kustomize load restrictor: rootOnly (files only in or below the overlay) or none")
 }
 
 func (i *inputOptions) load() (*snapshot.Snapshot, error) {
@@ -55,6 +58,13 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 	if !i.cluster && (i.kubeconfig != "" || i.kubeContext != "" || len(i.namespaces) > 0 || i.skipSecrets) {
 		return nil, fmt.Errorf("%w: --kubeconfig, --context, --namespace and --skip-secrets only apply to --cluster", errUsage)
 	}
+	lr, err := collector.ParseLoadRestrictor(i.loadRestrictor)
+	if err != nil {
+		return nil, fmt.Errorf("%w: --load-restrictor: %w", errUsage, err)
+	}
+	if i.manifests == "" && lr != collector.LoadRootOnly {
+		return nil, fmt.Errorf("%w: --load-restrictor only applies to --manifests and --root", errUsage)
+	}
 	switch {
 	case i.cluster:
 		opts := collector.ClusterOptions{Kubeconfig: i.kubeconfig, Context: i.kubeContext, Namespaces: i.namespaces, SkipSecrets: i.skipSecrets}
@@ -66,7 +76,7 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 		defer cancel()
 		return collector.Cluster(ctx, clients, opts)
 	case i.manifests != "":
-		return collector.Manifests(i.manifests)
+		return collector.ManifestsWith(i.manifests, collector.ManifestOptions{LoadRestrictor: i.loadRestrictor})
 	default:
 		return snapshot.Load(i.snapshotPath)
 	}

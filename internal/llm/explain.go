@@ -31,17 +31,9 @@ var codeFence = regexp.MustCompile("(?s)^```[a-zA-Z]*\\s*(.*?)\\s*```$")
 // ParseExplanation decodes a provider reply into an Explanation. Anything
 // but one JSON object with both fields set is an error.
 func ParseExplanation(raw string) (Explanation, error) {
-	raw = strings.TrimSpace(raw)
-	if m := codeFence.FindStringSubmatch(raw); m != nil {
-		raw = m[1]
-	}
 	var e Explanation
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if err := dec.Decode(&e); err != nil {
-		return Explanation{}, fmt.Errorf("%w: reply is not the requested JSON object", ErrUnfaithful)
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return Explanation{}, fmt.Errorf("%w: reply has text after the JSON object", ErrUnfaithful)
+	if err := decodeReply(raw, &e); err != nil {
+		return Explanation{}, err
 	}
 	e.FindingID = strings.TrimSpace(e.FindingID)
 	e.Explanation = strings.TrimSpace(e.Explanation)
@@ -49,6 +41,23 @@ func ParseExplanation(raw string) (Explanation, error) {
 		return Explanation{}, fmt.Errorf("%w: finding_id and explanation are both required", ErrUnfaithful)
 	}
 	return e, nil
+}
+
+// decodeReply decodes a reply that must be exactly one JSON object, possibly
+// inside a Markdown code fence.
+func decodeReply(raw string, v any) error {
+	raw = strings.TrimSpace(raw)
+	if m := codeFence.FindStringSubmatch(raw); m != nil {
+		raw = m[1]
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%w: reply is not the requested JSON object", ErrUnfaithful)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("%w: reply has text after the JSON object", ErrUnfaithful)
+	}
+	return nil
 }
 
 // CheckFaithful is the mechanical faithfulness check. It rejects an
@@ -71,9 +80,14 @@ func CheckFaithful(e Explanation, p Prompt, snap snapshot.Snapshot) error {
 	if e.FindingID != p.Finding.ID {
 		return fmt.Errorf("%w: finding_id %q is not the finding %q", ErrUnfaithful, e.FindingID, p.Finding.ID)
 	}
-	shown := mustJSON(p)
+	return checkNames(e.Explanation, mustJSON(p), snap)
+}
+
+// checkNames rejects text that names a namespaced snapshot object the
+// prompt text shown does not contain.
+func checkNames(text, shown string, snap snapshot.Snapshot) error {
 	for _, name := range resourceNames(snap) {
-		if mentions(e.Explanation, name) && !mentions(shown, name) {
+		if mentions(text, name) && !mentions(shown, name) {
 			return fmt.Errorf("%w: names %q, which is not part of the finding", ErrUnfaithful, name)
 		}
 	}

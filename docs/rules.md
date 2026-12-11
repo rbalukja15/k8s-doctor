@@ -90,4 +90,4 @@ rules:
 
 The ingress rules run in manifest mode only for now; the cluster collector does not list Ingresses or Kong plugins yet (#43).
 
-Overlay drift is configured in the same file, under `drift`; see [drift.md](drift.md).
+Overlay drift is configured in the same file, under `drift`; see [drift.md](drift.md). How `check --root` builds targets is under `kustomize`; see [cli.md](cli.md#targets).

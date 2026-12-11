@@ -37,6 +37,44 @@ Short notes on what was built and what was learned, newest first.
 - A rule that cannot run without params says so through `ErrParamsRequired` and is reported once under "not run". A disabled rule is never asked for params.
 - `k8s-doctor rules` gets a PARAMS column and, for each rule with params, its fields (from `json` names and `doc` struct tags) and an example config block.
 
+## 2026-12-11: Checking only what a change affects
+
+- A target's dependencies are computed from its kustomization files, not from the directory tree: a README next to an overlay does not select it, while a shared patch three levels up does. Every field that names a file is followed (patches, generator `files` and `envs`, `configurations`, `replacements`, and so on), and included directories recursively.
+- A deleted file still counts: the path a kustomization names is a dependency whether or not it exists, so deleting a referenced file selects the target, whose build then fails visibly.
+- `--diff-base` uses `<ref>...HEAD`, the merge-base diff a merge request shows, so commits landing on the target branch meanwhile do not widen the selection.
+
+## 2026-12-11: Load restrictor and the broken child
+
+- `--load-restrictor none` maps to kustomize's `LoadRestrictionsNone`; the config can set it per target path, and the most specific use (the initech tenant reading a shared patch) needs only that one entry. It applies to `--manifests`, `--root` and `drift` alike, so the same overlay builds the same way everywhere.
+- To name the tenant that breaks a parent overlay, the failing target's included directories are built one by one and the first failure is followed down. Components are not followed at all: a component may not build without the parent it patches, and would then be blamed for someone else's missing file.
+
+## 2026-12-11: Checking a whole repository
+
+- `check --root` builds each target on its own, and a broken overlay becomes a `build-failed` result instead of ending the run. On the GitOps fixture the initech tenant fails (it needs `LoadRestrictionsNone`) and the other three are still checked.
+- Kustomize fills its OpenAPI schema in package globals on first use, without a lock, and the race detector caught two parallel builds racing on it. Builds now take a lock, and since the build is the slow part, targets are simply checked one after another.
+- The v2 report wraps v1's findings, groups and rules unchanged. The v2 schema copies v1's `$defs` rather than referencing the other file, so each schema stands alone for consumers; a test fails if the copies drift apart.
+- Finding IDs in a multi-target run hash the target path too. Two tenants often differ only by namespace, but not always, and a CI job that tracks findings by ID must not merge two tenants' problems.
+- Kustomize puts the root cause at the end of a long, multi-line error, so the per-target text line keeps the start and the end and elides the middle; the JSON keeps the whole error.
+
+## 2026-12-11: GitOps target discovery
+
+- Argo CD Applications are the list of what gets deployed, so they win whenever the repo has one. Leaf overlays (kustomizations nobody references) are the fallback, and on the GitOps fixture both give the same four overlays.
+- "Not a local target" is a result, not an error: Helm charts, other repositories and paths leaving the root are listed as skipped with a reason. A file that mentions `argoproj.io` but does not parse is reported the same way, so a broken Application is not silently missing from the list.
+- Whether a path belongs to another repository is decided by whether it exists under the root, not by comparing `repoURL` with the git remote. A repo cloned under another URL, or mirrored, would otherwise lose every target.
+
+## 2026-12-11: Validated patches
+
+- Patches come from per-rule templates, not the LLM: each edits a deep copy of the parsed manifest at the finding's field path (`containers[name=app]`-style segments), or creates a new object for `pdb-missing`. LLM-drafted patches for rules without a template are left for later; they would go through the same gates.
+- Gate one validates the patched object with kubeconform v0.7.0 (v0.8.0 needs Go 1.26) against the same offline schemas `make schemas` fetches. Gate two swaps the object into the manifest set and re-runs the engine; the patch survives only if its finding is gone and no new finding ID appears.
+- The re-run gate earned its place on the first run: setting `privileged: false` alone uncovered `security-privilege-escalation`, because a privileged container implies escalation. The template now sets both.
+- The diff is a small LCS unified diff of the object's YAML, so the module takes no diff dependency.
+
+## 2026-12-11: Root-cause groups
+
+- Findings group by the workload they are about; a PDB finding joins the one workload its selector picks. Only groups of two or more are reported, so a lone finding stays just a finding.
+- A short table of declared relations (OOM kill plus no memory limit, HPA plus no requests, mutable tag plus stale pull policy...) names a group. The first draft took the first relation that matched. That put a critical `security-privileged` finding under "Replicas are not protected against node loss", because the same Deployment also lacked a PDB and spread. A relation now names the group only if it covers the group's worst finding; otherwise the title leads with that finding's rule.
+- The LLM writes the narrative and nothing else. The answer must name its group, may cite only that group's finding IDs, and passes the same name check as explanations. `make eval-llm` scores narratives on their own line.
+
 ## 2026-12-07: LLM explanations with a faithfulness check
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.

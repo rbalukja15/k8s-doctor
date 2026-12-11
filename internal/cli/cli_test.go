@@ -249,7 +249,10 @@ func TestLLMFailureWarnsAndFallsBackToRuleExplanation(t *testing.T) {
 }
 
 func TestLLMSuccessMarksReportUsed(t *testing.T) {
-	server := explainServer(t, func(id string) string {
+	server := explainServer(t, func(kind, id string) string {
+		if kind == "group" {
+			return `{"group_id":"` + id + `","narrative":"A generated narrative."}`
+		}
 		return `{"finding_id":"` + id + `","explanation":"A generated explanation."}`
 	})
 	configPath := writeLLMConfig(t)
@@ -267,28 +270,42 @@ func TestLLMSuccessMarksReportUsed(t *testing.T) {
 	if !got.Input.LLM || len(got.Findings) == 0 || got.Findings[0].Explanation.Source != report.SourceLLM {
 		t.Fatalf("successful explanation not reflected in report: input=%+v findings=%+v", got.Input, got.Findings)
 	}
+	if len(got.Groups) == 0 || got.Groups[0].Narrative != "A generated narrative." {
+		t.Fatalf("group narrative not in report: %+v", got.Groups)
+	}
 	if errOut.Len() != 0 {
 		t.Fatalf("unexpected warning on success: %q", errOut.String())
 	}
 }
 
-// explainServer is a provider that answers each request with reply(id),
-// where id is the finding the request is about.
-func explainServer(t *testing.T, reply func(id string) string) *httptest.Server {
+// explainServer is a provider that answers each request with reply(kind,
+// id): kind "finding" with the finding's ID, or "group" with the group's.
+func explainServer(t *testing.T, reply func(kind, id string) string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Messages []struct{ Role, Content string } `json:"messages"`
 		}
 		var prompt struct {
-			Finding struct{ ID string } `json:"finding"`
+			Finding *struct{ ID string } `json:"finding"`
+			Group   *struct{ ID string } `json:"group"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 ||
 			json.Unmarshal([]byte(req.Messages[len(req.Messages)-1].Content), &prompt) != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		content, _ := json.Marshal(reply(prompt.Finding.ID))
+		var answer string
+		switch {
+		case prompt.Group != nil:
+			answer = reply("group", prompt.Group.ID)
+		case prompt.Finding != nil:
+			answer = reply("finding", prompt.Finding.ID)
+		default:
+			http.Error(w, "no finding or group", http.StatusBadRequest)
+			return
+		}
+		content, _ := json.Marshal(answer)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":` + string(content) + `}}]}`))
 	}))
@@ -299,7 +316,10 @@ func explainServer(t *testing.T, reply func(id string) string) *httptest.Server 
 // TestLLMUnfaithfulAnswerFallsBack checks an answer about another finding
 // is rejected and the rule description used instead.
 func TestLLMUnfaithfulAnswerFallsBack(t *testing.T) {
-	server := explainServer(t, func(string) string {
+	server := explainServer(t, func(kind, _ string) string {
+		if kind == "group" {
+			return `{"group_id":"G-000000000000","narrative":"Something else entirely."}`
+		}
 		return `{"finding_id":"some-other-finding","explanation":"Something else entirely."}`
 	})
 	var out, errOut bytes.Buffer
@@ -318,6 +338,14 @@ func TestLLMUnfaithfulAnswerFallsBack(t *testing.T) {
 	for _, f := range got.Findings {
 		if f.Explanation.Source != report.SourceRule || strings.Contains(f.Explanation.Text, "Something else") {
 			t.Errorf("finding %s kept an unfaithful explanation: %+v", f.ID, f.Explanation)
+		}
+	}
+	if len(got.Groups) == 0 {
+		t.Fatal("groups must appear even when every narrative is rejected")
+	}
+	for _, g := range got.Groups {
+		if g.Narrative != "" {
+			t.Errorf("group %s kept an unfaithful narrative %q", g.ID, g.Narrative)
 		}
 	}
 	if !strings.Contains(errOut.String(), "unfaithful explanation") {

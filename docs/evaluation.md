@@ -45,7 +45,7 @@ Faithfulness: 0.95 pass rate (137 passed, 7 rejected of 144 judged; 0 provider e
 fixture: rule finding-id: unfaithful explanation: names "api", which is not part of the finding
 ```
 
-The pass rate is passed over passed plus rejected. It measures how often answers stay clear of other objects in the snapshot, not how often they are true: an invented name or a wrong claim still passes. If every provider call fails, the run exits non-zero instead of printing an empty pass rate. Provider failures are counted apart, because they say nothing about the model's answers. `-json` prints `detection` and `faithfulness` objects. The run calls the provider once per finding, so it is not part of CI. The line above comes from a stub provider that names a wrong Deployment on every fourth answer, not from a real model. Real pass rates go in this file once the tool has run against a provider.
+The run also asks for a narrative for each root-cause group and reports that pass rate on its own line. The pass rate is passed over passed plus rejected. It measures how often answers stay clear of other objects in the snapshot, not how often they are true: an invented name or a wrong claim still passes. If every provider call fails, the run exits non-zero instead of printing an empty pass rate. Provider failures are counted apart, because they say nothing about the model's answers. `-json` prints `detection` and `faithfulness` objects. The run calls the provider once per finding, so it is not part of CI. The line above comes from a stub provider that names a wrong Deployment on every fourth answer, not from a real model. Real pass rates go in this file once the tool has run against a provider.
 
 ## Not covered yet
 

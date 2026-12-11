@@ -225,3 +225,27 @@ func TestGitopsFixtureObjects(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadRestrictor: the GitOps fixture's initech tenant reads a patch
+// from outside its directory, so it builds only with LoadNone.
+func TestLoadRestrictor(t *testing.T) {
+	dir := "../../fixtures/e2e/gitops/deployables/webshop/overlays/prod/tenant/initech"
+	if _, err := collector.Manifests(dir); err == nil || !strings.Contains(err.Error(), "is not in or below") {
+		t.Errorf("default build: err = %v", err)
+	}
+	snap, err := collector.ManifestsWith(dir, collector.ManifestOptions{LoadRestrictor: collector.LoadNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Spec.Workloads) == 0 {
+		t.Error("no workloads")
+	}
+	if _, err := collector.ManifestsWith(dir, collector.ManifestOptions{LoadRestrictor: "sometimes"}); err == nil {
+		t.Error("bad restrictor accepted")
+	}
+	for in, want := range map[string]string{"": "rootOnly", "rootOnly": "rootOnly", "LoadRestrictionsRootOnly": "rootOnly", "none": "none", "LoadRestrictionsNone": "none"} {
+		if got, err := collector.ParseLoadRestrictor(in); err != nil || got != want {
+			t.Errorf("%q: %q, %v", in, got, err)
+		}
+	}
+}
