@@ -2,6 +2,7 @@ package collector_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -124,7 +125,9 @@ func TestContextFailures(t *testing.T) {
 			continue
 		}
 		class, msg := collector.DescribeError(name, err)
-		if class != want[0] || msg != want[1] {
+		// A plugin failure may surface as its own error (then its cause is
+		// appended) or as the 401 the credential-less request gets.
+		if class != want[0] || (msg != want[1] && !strings.HasPrefix(msg, want[1]+" (")) {
 			t.Errorf("%s: %v\n got %s: %s\nwant %s: %s", name, err, class, msg, want[0], want[1])
 		}
 	}
@@ -158,6 +161,14 @@ func TestForbiddenIsNotAuth(t *testing.T) {
 		t.Fatal("no error")
 	}
 	if class, msg := collector.DescribeError("oidc-prod", err); class != collector.FailureOther || !strings.Contains(msg, "forbidden") {
+		t.Errorf("got %s: %s", class, msg)
+	}
+}
+
+func TestDescribeAuthKeepsPluginCause(t *testing.T) {
+	err := errors.New(`Get "https://x": getting credentials: exec: executable kubelogin not found`)
+	class, msg := collector.DescribeError("dev", err)
+	if class != collector.FailureAuth || !strings.HasSuffix(msg, "and retry (Get \"https://x\": getting credentials: exec: executable kubelogin not found)") {
 		t.Errorf("got %s: %s", class, msg)
 	}
 }

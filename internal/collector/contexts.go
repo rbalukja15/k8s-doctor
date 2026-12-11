@@ -68,7 +68,13 @@ func DescribeError(contextName string, err error) (string, string) {
 	class := ClassifyError(err)
 	switch class {
 	case FailureAuth:
-		return class, "context " + contextName + ": credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
+		msg := "context " + contextName + ": credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
+		if !apierrors.IsUnauthorized(err) {
+			// A plugin error says more than a 401 does (a missing
+			// executable is not fixed by logging in again).
+			msg += " (" + oneLine(err.Error()) + ")"
+		}
+		return class, msg
 	case FailureUnreachable:
 		reason := err.Error()
 		var urlErr *url.Error

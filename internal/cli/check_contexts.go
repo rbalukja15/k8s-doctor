@@ -83,10 +83,12 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 	empty := &snapshot.Snapshot{SchemaVersion: snapshot.SchemaVersion, Mode: snapshot.ModeCluster}
 	ruleStatuses := report.Build(empty, reg, engine, engine.Run(empty), report.Options{}).Rules
 
-	// Collection is network-bound, so contexts are read in parallel; the
-	// rules then run one context at a time.
+	// Collection is network-bound, so contexts are read in parallel. The
+	// rules run right after each collection, one context at a time (the
+	// mutex), so a snapshot is dropped as soon as its target is built and
+	// memory stays bounded by the slots, not by the number of contexts.
 	results := make([]report.TargetResult, len(names))
-	collected := make([]*snapshot.Snapshot, len(names))
+	var rulesMu sync.Mutex
 	// At most maxParallelContexts at a time: each holds a full cluster's
 	// lists in memory, and exec plugins may each open a login prompt.
 	slots := make(chan struct{}, maxParallelContexts)
@@ -101,20 +103,19 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 			if err != nil {
 				class, msg := collector.DescribeError(name, err)
 				results[i] = report.TargetResult{Status: contextStatus(class), Error: msg}
-			} else {
-				collected[i] = snap
+				return
 			}
-		}()
-	}
-	wg.Wait()
-	for i, name := range names {
-		if snap := collected[i]; snap != nil {
+			rulesMu.Lock()
+			defer rulesMu.Unlock()
 			res := engine.Run(snap)
 			rules.ScopeIDs(res.Findings, name)
 			results[i] = report.TargetFrom(report.Build(snap, reg, engine, res, report.Options{
 				Groups: correlate.Groups(snap, res.Findings),
 			}), ruleStatuses)
-		}
+		}()
+	}
+	wg.Wait()
+	for i, name := range names {
 		results[i].Path, results[i].Source = name, "context"
 	}
 
