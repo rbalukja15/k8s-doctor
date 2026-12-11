@@ -194,7 +194,7 @@ func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 	// Columns are padded before styling, so color codes do not skew them.
 	pathWidth := 0
 	for _, tr := range r.Targets {
-		pathWidth = max(pathWidth, len(tr.Path))
+		pathWidth = max(pathWidth, utf8.RuneCountInString(tr.Path))
 	}
 	for _, tr := range r.Targets {
 		status := fmt.Sprintf("%-*s", len(TargetBuildFailed), tr.Status)

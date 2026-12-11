@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
@@ -15,9 +14,6 @@ import (
 	"github.com/rbalukja15/k8s-doctor/internal/targets"
 	"github.com/rbalukja15/k8s-doctor/internal/version"
 )
-
-// rootBuildWorkers bounds how many targets are built at once.
-const rootBuildWorkers = 4
 
 // rootConflicts rejects flags that do not apply to --root, or that it does
 // not support yet.
@@ -77,6 +73,11 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
 	}
+	if o.targets != "" && len(found) == 0 && len(disc.Targets) > 0 {
+		// A typo here would otherwise check nothing and pass.
+		fmt.Fprintf(env.Stderr, "warning: --targets %q matches none of the %d targets (\"*\" does not cross \"/\"); run k8s-doctor targets --root %s to list them\n",
+			o.targets, len(disc.Targets), o.root)
+	}
 
 	// Rule statuses depend on the config and the mode, so an empty
 	// manifest snapshot gives the list for the run. A rule that fails on
@@ -126,26 +127,14 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	return ExitCodeFor(worst), nil
 }
 
-// checkTargets builds and checks each target, a few at a time. Results
-// keep the order of ts.
+// checkTargets builds and checks each target in turn. kustomize builds
+// cannot run concurrently (see collector.buildMu) and they are the slow
+// part, so a worker pool would buy little.
 func checkTargets(root string, ts []targets.Target, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) []report.TargetResult {
 	results := make([]report.TargetResult, len(ts))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for range min(rootBuildWorkers, len(ts)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				results[i] = checkTarget(root, ts[i], reg, engine, runWide)
-			}
-		}()
+	for i, t := range ts {
+		results[i] = checkTarget(root, t, reg, engine, runWide)
 	}
-	for i := range ts {
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
 	return results
 }
 
