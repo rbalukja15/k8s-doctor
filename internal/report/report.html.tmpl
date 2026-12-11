@@ -68,6 +68,15 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 .filters input[type=search] { min-width: 0; width: 14em; }
 .filters .count { margin-left: auto; color: var(--muted); }
 .nomatch { margin-top: 20px; color: var(--muted); }
+.patch { margin: 10px 0 0; }
+.patch summary { cursor: pointer; color: var(--muted); }
+.diff { margin: 6px 0 0; padding: 8px 0; background: var(--code); border-radius: 6px; overflow-x: auto; white-space: pre; }
+.diff span { display: block; padding: 0 12px; }
+.diff .add { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+.diff .del { background: color-mix(in srgb, var(--critical) 16%, transparent); }
+.diff .hunk { color: var(--low); }
+.diff .file { color: var(--muted); }
+.patch .note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 @media print { .finding, .group { break-inside: avoid; } .filters { display: none; } }
 </style>
 </head>
@@ -151,6 +160,12 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 <tr><th scope="row">{{.Key}}</th><td class="mono">{{.Value}}</td></tr>
 {{- end}}
 </table>
+{{- end}}
+{{- if .Patch}}
+<details class="patch" open><summary>Suggested patch: {{.Patch.Action}} <code>{{.Patch.Resource.String}}</code></summary>
+<pre class="diff mono">{{range .Diff}}<span class="{{.Class}}">{{.Text}}</span>{{end}}</pre>
+{{- if .Patch.Note}}<p class="note">{{.Patch.Note}}</p>{{end}}
+</details>
 {{- end}}
 {{- if .Explanation.Text}}
 <div class="why"><div class="src">Why it matters{{if eq .Explanation.Source "llm"}} · LLM{{end}}</div>{{.Explanation.Text}}</div>

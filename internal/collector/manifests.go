@@ -55,20 +55,17 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 		Source:        snapshot.Source{Path: filepath.ToSlash(filepath.Clean(dir))},
 	}
 
-	var docs [][]byte
 	if kfile := findKustomization(dir); kfile != "" {
 		overlay, err := readOverlay(dir, kfile)
 		if err != nil {
 			return nil, err
 		}
 		snap.Source.Overlay = overlay
-		if docs, err = buildKustomization(dir); err != nil {
-			return nil, err
-		}
-	} else if docs, err = readPlainDir(dir); err != nil {
+	}
+	docs, err := Documents(dir)
+	if err != nil {
 		return nil, err
 	}
-
 	b := newBuilder()
 	for _, doc := range docs {
 		if err := b.addDocument(doc); err != nil {
@@ -89,6 +86,28 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 		return nil, err
 	}
 	return snap, nil
+}
+
+// Documents returns the objects under dir as JSON documents, one per
+// object, in the order Manifests reads them: the kustomize build output when
+// dir holds a kustomization, otherwise every manifest file. Patch drafting
+// (#18) edits these and rebuilds a spec with Spec.
+func Documents(dir string) ([][]byte, error) {
+	if findKustomization(dir) != "" {
+		return buildKustomization(dir)
+	}
+	return readPlainDir(dir)
+}
+
+// Spec builds the snapshot spec from JSON documents, as Manifests does.
+func Spec(docs [][]byte) (snapshot.Spec, error) {
+	b := newBuilder()
+	for _, doc := range docs {
+		if err := b.addDocument(doc); err != nil {
+			return snapshot.Spec{}, err
+		}
+	}
+	return b.spec(), nil
 }
 
 func findKustomization(dir string) string {

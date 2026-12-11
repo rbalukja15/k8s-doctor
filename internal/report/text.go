@@ -105,6 +105,15 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 				t.printf("%s%s\n", indent, t.style(dim, line))
 			}
 		}
+		if p := f.Patch; p != nil {
+			t.printf("%s%s\n", indent, t.style(bold, "Suggested patch ("+p.Action+" "+p.Resource.String()+"):"))
+			for _, line := range strings.Split(strings.TrimSuffix(p.Diff, "\n"), "\n") {
+				t.printf("%s%s\n", indent, t.style(diffStyle(line), line))
+			}
+			for _, line := range wrap(p.Note, 80) {
+				t.printf("%s%s\n", indent, t.style(dim, line))
+			}
+		}
 		t.printf("\n")
 	}
 
@@ -141,6 +150,20 @@ func (r *Report) summaryLine(t *textWriter) string {
 		line += fmt.Sprintf(" · %d not run", r.Summary.RulesNotRun)
 	}
 	return line
+}
+
+func diffStyle(line string) string {
+	switch {
+	case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+		return bold
+	case strings.HasPrefix(line, "+"):
+		return green
+	case strings.HasPrefix(line, "-"):
+		return red
+	case strings.HasPrefix(line, "@@"):
+		return cyan
+	}
+	return ""
 }
 
 func plural(n int, one, many string) string {

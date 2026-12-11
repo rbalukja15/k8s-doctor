@@ -55,6 +55,8 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--color` | `auto` | `auto` (only on a terminal, and never when `NO_COLOR` is set), `always` or `never`. |
 | `--explain` | off | Print each finding's explanation under it in text output. |
 | `--llm` | off | Send finding context with best-effort, pattern-based redaction to the configured LLM provider. Requires an `llm.provider` in the config; otherwise the command exits with a usage error. |
+| `--patches` | off | With `--manifests`, draft a suggested patch for each finding that has a template and keep only patches that pass both gates. See [Patches](#patches). |
+| `--schemas <dir>` | `$K8S_DOCTOR_SCHEMAS` or `.cache/schemas/v1.31.0-standalone-strict` | Kubernetes JSON schemas for the patch schema gate, fetched with `make schemas`. |
 | `--no-llm` | off | Never call an LLM; explanations use deterministic rule descriptions and the report's `input.llm` is `false`. |
 
 When `.k8s-doctor.yaml` contains an `llm` block, the `openai-compatible`
@@ -100,6 +102,22 @@ Findings about the same workload are grouped, and a group is reported only when 
 
 Text output lists the groups under "Root causes:" before the findings, and the HTML report links each group to its findings. With `--llm`, each group also gets a short narrative. It must come back as `{"group_id", "narrative"}`, may cite only finding IDs from that group, and goes through the same name check as explanations. A rejected narrative is dropped, and the group is still shown. Without `--llm`, groups have no narrative.
 
+## Patches
+
+```console
+$ make schemas
+$ k8s-doctor check --manifests overlays/prod/tenant/acme --patches
+```
+
+With `--patches`, `check` drafts a manifest change for findings whose rule has a template, and shows it under the finding as a unified diff of the object's YAML. Nothing is written to disk: the diff is a suggestion to review and apply by hand. A patch is shown only if it passes two gates:
+
+1. **Schema.** The patched object is validated with kubeconform, in strict mode, against the schemas in `--schemas`. Validation is offline; a missing schema directory is an error that says to run `make schemas`.
+2. **Re-run.** The patched object replaces the original in the manifest set and every enabled rule runs again. The patch is dropped if the finding it targets is still reported, or if any finding appears that was not there before.
+
+A patch that fails a gate is dropped, and stderr says how many were. Templates exist for: `image-pull-policy-stale`, `security-privileged`, `security-privilege-escalation`, `security-root-filesystem-writable`, `security-run-as-root`, `resources-memory-limit-missing` (limit from the memory request), `probe-readiness-missing` and `probe-liveness-missing` (a TCP probe on the first container port), `spread-missing`, `pdb-missing` (creates a PDB), `pdb-blocks-drain` and `api-version-removed`. Some patches carry a note about what to check before applying, for example that a read-only root filesystem needs writable volumes for paths the app writes to. A template that cannot apply, such as a probe for a container with no ports, drafts nothing.
+
+Patches are only drafted in manifest mode, because a cluster or snapshot has no source file to change. In a kustomize overlay the diff shows the built object; carry the change into the base or a patch in the overlay. The JSON report adds a `patch` object (`action` `modify` or `create`, `resource`, `diff`, `note`) to each patched finding, and the HTML report shows the diff under the finding.
+
 ## Drift
 
 ```console
@@ -137,7 +155,7 @@ Codes 10–13 are distinct from 1 and 2 so a CI job can tell "the tool failed" f
 - the findings from most to least severe, each with its resource, rule, message, field path, evidence and explanation;
 - the rules that did not run, and why.
 
-Without JavaScript the filter bar stays hidden and every finding shows. The page is rendered from the same report as the JSON, and holds nothing the JSON does not. Each finding carries its `id` as `data-finding-id`. Suggested patches will appear once #18 drafts them. `--report` still writes the JSON next to it.
+Without JavaScript the filter bar stays hidden and every finding shows. The page is rendered from the same report as the JSON, and holds nothing the JSON does not. Each finding carries its `id` as `data-finding-id`. With `--patches`, each finding's suggested patch appears under it as a diff. `--report` still writes the JSON next to it.
 
 ## JSON report
 
@@ -150,6 +168,6 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 | `generatedAt` | UTC timestamp. Everything else is deterministic for the same input. |
 | `input` | Mode, cluster context or path, overlay name, and whether the LLM was used. |
 | `summary` | Total, counts for all four severities, worst severity, rules run and not run. |
-| `findings` | Most severe first. Each has its stable `id`, `ruleId`, `severity`, `resource`, `fieldPath`, `message`, `evidence`, `category` and an `explanation` with `source` `rule` or `llm`. |
+| `findings` | Most severe first. Each has its stable `id`, `ruleId`, `severity`, `resource`, `fieldPath`, `message`, `evidence`, `category` and an `explanation` with `source` `rule` or `llm`. With `--patches`, a finding may also have a `patch` ([Patches](#patches)). |
 | `groups` | Root-cause groups, most severe first, each with a stable `id` (`G-` plus a hash of the workload), a `title`, the `severity` of its worst finding, its `findingIds` and, with `--llm`, a `narrative`. See [Root causes](#root-causes). |
 | `rules` | Every registered rule with its effective severity and `status` `run` or `not-run`, with a `reason` when not run. |
