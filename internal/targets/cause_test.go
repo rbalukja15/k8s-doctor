@@ -34,7 +34,7 @@ func TestCause(t *testing.T) {
 	if _, err := collector.Documents(parent); err == nil {
 		t.Fatal("the parent overlay still builds")
 	}
-	cause, err := targets.Cause(root, parent, collector.ManifestOptions{})
+	cause, err := targets.Cause(root, parent, collector.ManifestOptions{}, nil)
 	if cause != "deployables/webshop/overlays/prod/tenant/globex" || err == nil || !strings.Contains(err.Error(), "sealedsecret.yaml") {
 		t.Errorf("cause %q, err %v", cause, err)
 	}
@@ -47,7 +47,7 @@ func TestCauseDeepest(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "deployables/webshop/overlays/prod/common/hpa.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	cause, err := targets.Cause(root, parent, collector.ManifestOptions{})
+	cause, err := targets.Cause(root, parent, collector.ManifestOptions{}, nil)
 	if cause != "deployables/webshop/overlays/prod/common" || err == nil {
 		t.Errorf("cause %q, err %v", cause, err)
 	}
@@ -61,7 +61,47 @@ func TestCauseIsTargetItself(t *testing.T) {
 	if err := os.Remove(filepath.Join(acme, "sealedsecret.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if cause, err := targets.Cause(root, acme, collector.ManifestOptions{}); cause != "" || err != nil {
+	if cause, err := targets.Cause(root, acme, collector.ManifestOptions{}, nil); cause != "" || err != nil {
 		t.Errorf("cause %q, err %v", cause, err)
+	}
+}
+
+// TestCauseSkipsComponents: a parent with a broken file of its own and a
+// component that cannot build alone is its own cause; the component is not
+// blamed.
+func TestCauseSkipsComponents(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"app/kustomization.yaml": "resources: [cm.yaml, missing.yaml]\ncomponents: [../comp]\n",
+		"app/cm.yaml":            "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: web}\n",
+		// The patch needs the parent's ConfigMap, so the component fails
+		// on its own.
+		"comp/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\npatches:\n  - path: patch.yaml\n",
+		"comp/patch.yaml":         "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: web}\ndata: {a: b}\n",
+	})
+	if _, err := collector.Documents(filepath.Join(root, "comp")); err == nil {
+		t.Skip("this kustomize version builds the component alone")
+	}
+	if cause, err := targets.Cause(root, filepath.Join(root, "app"), collector.ManifestOptions{}, nil); cause != "" || err != nil {
+		t.Errorf("cause %q, err %v", cause, err)
+	}
+}
+
+// TestCauseBuildsSharedChildOnce: two targets over one broken layer build
+// it once.
+func TestCauseBuildsSharedChildOnce(t *testing.T) {
+	root, _ := allTenants(t)
+	if err := os.Remove(filepath.Join(root, "deployables/webshop/overlays/prod/common/hpa.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	builds := &targets.Builds{}
+	for _, tenant := range []string{"acme", "globex"} {
+		cause, err := targets.Cause(root, filepath.Join(root, "deployables/webshop/overlays/prod/tenant", tenant), collector.ManifestOptions{}, builds)
+		if cause != "deployables/webshop/overlays/prod/common" || err == nil {
+			t.Errorf("%s: cause %q, err %v", tenant, cause, err)
+		}
+	}
+	if n := targets.BuildCount(builds); n != 2 { // common, then base below it
+		t.Errorf("%d builds, want 2", n)
 	}
 }

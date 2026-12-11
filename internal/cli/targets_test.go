@@ -64,3 +64,14 @@ func TestTargetsErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetsUnreadableFileLabel(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(filepath.Join(root, "missing.yaml"), filepath.Join(root, "bad.yaml")); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+	_, out, _ := run("targets", "--root", root)
+	if !strings.Contains(out, "  bad.yaml: unreadable") || strings.Contains(out, "(unnamed)") {
+		t.Errorf("output:\n%s", out)
+	}
+}

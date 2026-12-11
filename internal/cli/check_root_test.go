@@ -267,9 +267,8 @@ func TestCausedBy(t *testing.T) {
 	}
 }
 
-// TestCheckRootManyTargets runs more targets than build workers and checks
-// results keep discovery order, with distinct IDs per target. make test
-// runs it under -race.
+// TestCheckRootManyTargets runs nine targets and checks results keep
+// discovery order, with distinct IDs per target.
 func TestCheckRootManyTargets(t *testing.T) {
 	root := writeRepo(t)
 	var tenants []string
@@ -411,5 +410,14 @@ func TestDiffBase(t *testing.T) {
 	}
 	if code, _, errOut := run("check", "--root", root, "--diff-base", "no-such-ref"); code != cli.ExitError || !strings.Contains(errOut, "git diff") {
 		t.Errorf("bad ref: code %d, %q", code, errOut)
+	}
+}
+
+// TestTargetsMatchingNothingWarns: a --targets typo checks nothing, so it
+// must not pass silently.
+func TestTargetsMatchingNothingWarns(t *testing.T) {
+	code, out, errOut := run("check", "--root", gitopsRoot, "--targets", "deployables/*/staging", "--color", "never")
+	if code != cli.ExitOK || !strings.Contains(out, "No targets found.") || !strings.Contains(errOut, `warning: --targets "deployables/*/staging" matches none of the 4 targets`) {
+		t.Errorf("code %d, stderr %q\n%s", code, errOut, out)
 	}
 }

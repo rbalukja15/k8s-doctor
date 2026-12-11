@@ -105,6 +105,13 @@ func Discover(root string) (Result, error) {
 		if !isManifest(p) {
 			return nil
 		}
+		// WalkDir does not follow symlinked directories, but opening a
+		// symlinked file would: one that points out of the root is not
+		// part of the repository.
+		if _, err := filepath.EvalSymlinks(p); err == nil && d.Type()&fs.ModeSymlink != 0 && !within(root, p) {
+			res.Skipped = append(res.Skipped, Skipped{File: relPath(root, p), Reason: "symlink leaves the root"})
+			return nil
+		}
 		found, skipped := readApplications(root, p)
 		apps = append(apps, found...)
 		res.Skipped = append(res.Skipped, skipped...)
@@ -396,9 +403,10 @@ func isKustomization(dir string) bool { return collector.KustomizationFile(dir) 
 // refs is what discovery needs from a kustomization.
 type refs struct {
 	Component bool
-	// Refs are the resources, bases and components entries, components
-	// last: Cause tries them in this order.
+	// Refs are the resources, bases and components entries.
 	Refs []string
+	// Includes are the resources and bases entries, which Cause follows.
+	Includes []string
 }
 
 func readRefs(dir string) (refs, error) {
@@ -419,6 +427,7 @@ func readRefs(dir string) (refs, error) {
 	return refs{
 		Component: k.Kind == "Component",
 		Refs:      slices.Concat(k.Resources, k.Bases, k.Components),
+		Includes:  slices.Concat(k.Resources, k.Bases),
 	}, nil
 }
 

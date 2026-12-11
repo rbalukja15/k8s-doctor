@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
@@ -19,9 +18,6 @@ import (
 	"github.com/rbalukja15/k8s-doctor/internal/targets"
 	"github.com/rbalukja15/k8s-doctor/internal/version"
 )
-
-// rootBuildWorkers bounds how many targets are built at once.
-const rootBuildWorkers = 4
 
 // rootConflicts rejects flags that do not apply to --root, or that it does
 // not support yet.
@@ -84,6 +80,11 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	found, err := targets.Filter(disc.Targets, o.targets)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errUsage, err)
+	}
+	if o.targets != "" && len(found) == 0 && len(disc.Targets) > 0 {
+		// A typo here would otherwise check nothing and pass.
+		fmt.Fprintf(env.Stderr, "warning: --targets %q matches none of the %d targets (\"*\" does not cross \"/\"); run k8s-doctor targets --root %s to list them\n",
+			o.targets, len(disc.Targets), o.root)
 	}
 
 	// Rule statuses depend on the config and the mode, so an empty
@@ -167,35 +168,24 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 	return ExitCodeFor(worst), nil
 }
 
-// checkTargets builds and checks each target, a few at a time. Results
-// keep the order of ts.
+// checkTargets builds and checks each target in turn. kustomize builds
+// cannot run concurrently (see collector.buildMu) and they are the slow
+// part, so a worker pool would buy little.
 func checkTargets(root string, ts []targets.Target, build func(targets.Target) collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) []report.TargetResult {
 	results := make([]report.TargetResult, len(ts))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for range min(rootBuildWorkers, len(ts)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				results[i] = checkTarget(root, ts[i], build(ts[i]), reg, engine, runWide)
-			}
-		}()
+	builds := &targets.Builds{}
+	for i, t := range ts {
+		results[i] = checkTarget(root, t, build(t), reg, engine, runWide, builds)
 	}
-	for i := range ts {
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
 	return results
 }
 
-func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) report.TargetResult {
+func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus, builds *targets.Builds) report.TargetResult {
 	tr := report.TargetResult{Status: report.TargetOK}
 	snap, err := collector.ManifestsWith(filepath.Join(root, filepath.FromSlash(t.Path)), opts)
 	if err != nil {
 		tr.Status, tr.Error = report.TargetBuildFailed, err.Error()
-		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts); causeErr != nil {
+		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts, builds); causeErr != nil {
 			tr.CausedBy, tr.Error = cause, causeErr.Error()
 		}
 	} else {

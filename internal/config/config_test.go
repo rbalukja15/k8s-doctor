@@ -77,7 +77,7 @@ kustomize:
     - path: "deployables/*/overlays/*/tenant/initech"
       value: rootOnly
     - path: "deployables/*/overlays/*/tenant/*"
-      value: none
+      value: LoadRestrictionsNone
 `))
 	if err != nil {
 		t.Fatal(err)
