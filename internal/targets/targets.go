@@ -70,11 +70,25 @@ func Discover(root string) (Result, error) {
 		return Result{}, fmt.Errorf("%s is not a directory", root)
 	}
 	res := Result{Root: root, Targets: []Target{}, Skipped: []Skipped{}}
+	// WalkDir does not follow a symlink at the root, so resolve it first;
+	// paths are reported relative to the resolved root.
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return Result{}, err
+	}
 	var kustomizations []string
 	var apps []app
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			if p == root {
+				return err
+			}
+			// One unreadable entry (a dangling symlink, a file without
+			// read permission) is reported, not fatal.
+			res.Skipped = append(res.Skipped, Skipped{File: relPath(root, p), Reason: "unreadable: " + err.Error()})
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor") {
@@ -88,10 +102,7 @@ func Discover(root string) (Result, error) {
 		if !isManifest(p) {
 			return nil
 		}
-		found, skipped, err := readApplications(root, p)
-		if err != nil {
-			return err
-		}
+		found, skipped := readApplications(root, p)
 		apps = append(apps, found...)
 		res.Skipped = append(res.Skipped, skipped...)
 		return nil
@@ -133,11 +144,29 @@ func Filter(ts []Target, glob string) ([]Target, error) {
 	}
 	out := []Target{}
 	for _, t := range ts {
-		if ok, _ := path.Match(strings.TrimSuffix(glob, "/"), t.Path); ok {
+		if Match(glob, t.Path) {
 			out = append(out, t)
 		}
 	}
 	return out, nil
+}
+
+// Match reports whether a target path matches a --targets pattern. An
+// empty pattern matches everything; a trailing slash on the pattern is
+// ignored. The path is cleaned first, so "./apps/x" and "/apps/x" match
+// like "apps/x".
+func Match(glob, p string) bool {
+	if glob == "" {
+		return true
+	}
+	ok, _ := path.Match(strings.TrimSuffix(glob, "/"), CleanPath(p))
+	return ok
+}
+
+// CleanPath normalizes a path from an Application to the form targets
+// use: forward slashes, no leading "/" or "./".
+func CleanPath(p string) string {
+	return path.Clean(strings.TrimPrefix(filepath.ToSlash(p), "/"))
 }
 
 func isManifest(p string) bool {
@@ -178,18 +207,18 @@ type appSource struct {
 // holds templates and other YAML that is not Kubernetes; but one that
 // mentions argoproj.io is reported, so a broken Application is not
 // silently dropped.
-func readApplications(root, file string) ([]app, []Skipped, error) {
+func readApplications(root, file string) ([]app, []Skipped) {
+	rel := relPath(root, file)
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return nil, nil, err
+		return nil, []Skipped{{File: rel, Reason: "unreadable: " + err.Error()}}
 	}
 	if !bytes.Contains(data, []byte("argoproj.io")) {
-		return nil, nil, nil
+		return nil, nil
 	}
-	rel := relPath(root, file)
 	docs, err := collector.SplitDocuments(data)
 	if err != nil {
-		return nil, []Skipped{{File: rel, Reason: "unreadable YAML: " + err.Error()}}, nil
+		return nil, []Skipped{{Source: SourceArgoCD, File: rel, Reason: "unreadable YAML: " + err.Error()}}
 	}
 	var apps []app
 	var skipped []Skipped
@@ -211,7 +240,17 @@ func readApplications(root, file string) ([]app, []Skipped, error) {
 			}
 			continue
 		}
-		if a.Kind != "Application" || !strings.HasPrefix(a.APIVersion, "argoproj.io/") {
+		if !strings.HasPrefix(a.APIVersion, "argoproj.io/") {
+			continue
+		}
+		if a.Kind == "ApplicationSet" {
+			skipped = append(skipped, Skipped{
+				Source: SourceArgoCD, Application: a.Metadata.Name, File: rel,
+				Reason: "ApplicationSet is not read; check its overlays with --manifests or name them in Applications",
+			})
+			continue
+		}
+		if a.Kind != "Application" {
 			continue
 		}
 		sources := a.Spec.Sources
@@ -235,7 +274,7 @@ func readApplications(root, file string) ([]app, []Skipped, error) {
 			}
 		}
 	}
-	return apps, skipped, nil
+	return apps, skipped
 }
 
 // fromApplications turns Application sources into targets. Paths are
@@ -245,7 +284,7 @@ func readApplications(root, file string) ([]app, []Skipped, error) {
 func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []Skipped) {
 	byPath := map[string]*Target{}
 	for _, a := range apps {
-		clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(a.path), "/"))
+		clean := CleanPath(a.path)
 		dir := filepath.Join(root, filepath.FromSlash(clean))
 		reason := ""
 		switch {
@@ -253,6 +292,8 @@ func fromApplications(root string, apps []app, skipped []Skipped) ([]Target, []S
 			reason = "path leaves the root"
 		case !isDir(dir):
 			reason = "path not found under the root (another repository?)"
+		case !within(root, dir):
+			reason = "path leaves the root (through a symlink)"
 		case !isKustomization(dir) && exists(filepath.Join(dir, "Chart.yaml")):
 			reason = "Helm chart"
 		}
@@ -372,4 +413,15 @@ func readRefs(dir string) (refs, error) {
 		Component: k.Kind == "Component",
 		Refs:      slices.Concat(k.Resources, k.Bases, k.Components),
 	}, nil
+}
+
+// within reports whether dir, with symlinks resolved, is root or below it.
+// root is already resolved.
+func within(root, dir string) bool {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, real)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

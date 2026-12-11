@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -262,5 +263,76 @@ func TestCausedBy(t *testing.T) {
 	_, out, _ = run("check", "--root", root, "--targets", "web/all", "--color", "never")
 	if !strings.Contains(out, "build-failed  web/all  caused by web/tenant/broken: ") {
 		t.Errorf("text:\n%s", out)
+	}
+}
+
+// TestCheckRootManyTargets runs more targets than build workers and checks
+// results keep discovery order, with distinct IDs per target. make test
+// runs it under -race.
+func TestCheckRootManyTargets(t *testing.T) {
+	root := writeRepo(t)
+	var tenants []string
+	for i := range 9 {
+		name := fmt.Sprintf("t%d", i)
+		tenants = append(tenants, "web/tenant/"+name)
+		dir := filepath.Join(root, "web", "tenant", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte("namespace: web-"+name+"\nresources: [../../base]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, errOut := run("check", "--root", root, "--targets", "web/tenant/t*", "--format", "json")
+	if code == cli.ExitError || code == cli.ExitUsage {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	ids := map[string]bool{}
+	for _, tr := range r.Targets {
+		got = append(got, tr.Path)
+		if tr.Status != report.TargetOK || len(tr.Findings) == 0 {
+			t.Errorf("%s: %s, %d findings", tr.Path, tr.Status, len(tr.Findings))
+		}
+		for _, f := range tr.Findings {
+			if ids[f.ID] {
+				t.Errorf("duplicate finding ID %s", f.ID)
+			}
+			ids[f.ID] = true
+		}
+	}
+	if strings.Join(got, ",") != strings.Join(tenants, ",") {
+		t.Errorf("order %v, want %v", got, tenants)
+	}
+}
+
+// TestCheckRootSkippedFilter: --targets filters skipped sources like
+// targets, on the cleaned path, and a failed build warns on stderr.
+func TestCheckRootSkippedFilter(t *testing.T) {
+	root := writeRepo(t)
+	app := "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: %s}\nspec:\n  source: {repoURL: https://git.example.com/gitops.git, path: %s}\n"
+	if err := os.WriteFile(filepath.Join(root, "apps.yaml"), []byte(fmt.Sprintf(app, "acme", "web/tenant/acme")+"---\n"+fmt.Sprintf(app, "gone", "./web/tenant/gone")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := run("check", "--root", root, "--targets", "web/tenant/*", "--format", "json")
+	var r report.MultiReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 2 || r.Targets[1].Path != "web/tenant/gone" || r.Targets[1].Status != report.TargetSkipped {
+		t.Errorf("targets %+v", r.Targets)
+	}
+	_, out, _ = run("check", "--root", root, "--targets", "web/tenant/acme", "--format", "json")
+	if strings.Contains(out, "gone") {
+		t.Errorf("a skipped source outside the filter is shown:\n%s", out)
+	}
+
+	_, _, errOut := run("check", "--root", writeRepo(t))
+	if !strings.Contains(errOut, "warning: 1 target failed to build and was not checked") {
+		t.Errorf("stderr %q", errOut)
 	}
 }

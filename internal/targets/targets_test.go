@@ -308,3 +308,81 @@ func TestMisshapenApplicationIsSkipped(t *testing.T) {
 		t.Errorf("skipped = %+v", res.Skipped)
 	}
 }
+
+// TestSymlinks: a symlinked root is followed, a dangling symlink is
+// reported without stopping discovery, and an Application path that leads
+// out of the root through a symlink is skipped.
+func TestSymlinks(t *testing.T) {
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"elsewhere/kustomization.yaml": kustomization})
+	repo := t.TempDir()
+	write(t, repo, map[string]string{"overlay/kustomization.yaml": kustomization})
+	if err := os.Symlink(filepath.Join(repo, "missing.yaml"), filepath.Join(repo, "bad.yaml")); err != nil {
+		t.Skip("symlinks not supported:", err)
+	}
+	link := filepath.Join(t.TempDir(), "gitops")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	res, err := targets.Discover(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
+		t.Errorf("targets = %v", got)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].File != "bad.yaml" || !strings.HasPrefix(res.Skipped[0].Reason, "unreadable") {
+		t.Errorf("skipped = %+v", res.Skipped)
+	}
+
+	if err := os.Symlink(filepath.Join(outside, "elsewhere"), filepath.Join(repo, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, repo, map[string]string{
+		"argo/apps.yaml": "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: in}\nspec:\n  source: {path: overlay}\n" +
+			"---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: out}\nspec:\n  source: {path: escape}\n",
+	})
+	res, err = targets.Discover(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
+		t.Errorf("targets = %v", got)
+	}
+	found := false
+	for _, s := range res.Skipped {
+		if s.Application == "out" && strings.HasPrefix(s.Reason, "path leaves the root") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("skipped = %+v", res.Skipped)
+	}
+}
+
+func TestApplicationSetIsReported(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"overlay/kustomization.yaml": kustomization,
+		"argo/set.yaml":              "apiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nmetadata: {name: tenants}\nspec:\n  template:\n    spec:\n      source: {path: 'overlays/{{name}}'}\n",
+		"argo/broken.yaml":           "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: [\n",
+	})
+	res, err := targets.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(res.Targets); !reflect.DeepEqual(got, []string{"overlay"}) {
+		t.Errorf("targets = %v", got)
+	}
+	if len(res.Skipped) != 2 {
+		t.Fatalf("skipped = %+v", res.Skipped)
+	}
+	for _, s := range res.Skipped {
+		if s.Source != targets.SourceArgoCD {
+			t.Errorf("source %q: %+v", s.Source, s)
+		}
+	}
+	if res.Skipped[1].Application != "tenants" || !strings.HasPrefix(res.Skipped[1].Reason, "ApplicationSet is not read") {
+		t.Errorf("skipped = %+v", res.Skipped[1])
+	}
+}

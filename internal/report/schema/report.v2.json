@@ -391,7 +391,6 @@
       "additionalProperties": false,
       "required": [
         "path",
-        "source",
         "status",
         "findings",
         "groups"
@@ -430,6 +429,27 @@
         "causedBy": {
           "type": "string",
           "description": "The deepest failing kustomization this target includes, when that is what broke its build."
+        },
+        "notRun": {
+          "type": "array",
+          "description": "Rules that did not run on this target although they ran for the run as a whole, for example a rule that failed on its objects.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "reason"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/ruleId"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         },
         "findings": {
           "type": "array",

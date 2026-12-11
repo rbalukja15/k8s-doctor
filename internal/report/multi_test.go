@@ -62,7 +62,7 @@ func multiFixture(t *testing.T) *report.MultiReport {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok := report.TargetFrom(build(t, snap, nil))
+	ok := report.TargetFrom(build(t, snap, nil), nil)
 	ok.Path, ok.Source, ok.Applications = "apps/web/overlays/prod/tenant/acme", "argocd", []string{"web-acme"}
 	clean := report.TargetResult{Path: "apps/web/overlays/staging", Source: "argocd", Status: report.TargetOK}
 	failed := report.TargetResult{
@@ -169,5 +169,43 @@ func TestTargetFindingIDs(t *testing.T) {
 	rules.ScopeIDs(fs, "tenant/acme")
 	if fs[0].ID != a {
 		t.Errorf("ScopeIDs gave %s", fs[0].ID)
+	}
+}
+
+// TestTargetNotRun: a rule that ran for the run but not on one target (it
+// failed on that target's objects) is kept on the target and shown.
+func TestTargetNotRun(t *testing.T) {
+	r := multiFixture(t)
+	runWide := r.Rules
+	rep := &report.Report{Rules: append([]report.RuleStatus(nil), runWide...)}
+	for i, rs := range rep.Rules {
+		if rs.Status == report.StatusRun {
+			rep.Rules[i].Status, rep.Rules[i].Reason = report.StatusNotRun, "panic: boom"
+			break
+		}
+	}
+	tr := report.TargetFrom(rep, runWide)
+	if len(tr.NotRun) != 1 || tr.NotRun[0].Reason != "panic: boom" {
+		t.Fatalf("notRun %+v", tr.NotRun)
+	}
+	tr.Path, tr.Source = "apps/web/overlays/qa", "leaf"
+	r = report.NewMulti("test", time.Now(), r.Input, []report.TargetResult{tr}, runWide)
+	var buf bytes.Buffer
+	if err := r.WriteText(&buf, report.TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "1 rule did not run: "+tr.NotRun[0].ID) {
+		t.Errorf("text:\n%s", buf.String())
+	}
+	buf.Reset()
+	if err := r.WriteJSON(&buf); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonschema.UnmarshalJSON(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compileSchemaV2(t).Validate(doc); err != nil {
+		t.Errorf("schema: %v", err)
 	}
 }
