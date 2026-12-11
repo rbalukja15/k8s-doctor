@@ -65,8 +65,9 @@ The endpoint must use HTTPS; HTTP is allowed only for loopback development.
 Provider calls are disabled unless `--llm` is passed, and `--no-llm` always
 disables them. The default request timeout is 30 seconds, with three retries
 using exponential backoff; 429 responses honor `Retry-After` values up to two
-minutes and skip retrying when the requested delay is longer. The explanation
-phase has a two-minute overall deadline. Prompts use best-effort, pattern-based
+minutes and skip retrying when the requested delay is longer. All LLM calls of
+a run share a two-minute deadline; root-cause narratives run first and may use
+at most half of it. Prompts use best-effort, pattern-based
 credential redaction, include explicit instructions to treat cluster data as
 untrusted, and cap context at 32 KiB. When a workload exceeds the context
 budget, labels and selectors are trimmed first to preserve container, probe
@@ -95,7 +96,7 @@ Findings about the same workload are grouped, and a group is reported only when 
 
 - A finding on a workload belongs to that workload. Runtime findings (OOM kills, crashloops) already name the workload that owns the pod.
 - A finding on a PodDisruptionBudget joins the one workload the PDB selects. A PDB that selects several workloads, or none, stays a group of its own.
-- Declared relations name the group when they cover its worst finding: for example `container-oomkilled` with `resources-memory-limit-missing` is "Memory is unbounded and the container is being OOM-killed", and `hpa-missing-requests` with `resources-requests-missing` is "The autoscaler cannot work without resource requests". The list is `correlate.Relations`. Otherwise the title names the worst finding's rule and how many more there are.
+- Declared relations name the group when they cover its worst finding and, for findings about containers, hit the same container (a workload-level finding such as a missing PDB joins any): for example `container-oomkilled` with `resources-memory-limit-missing` is "Memory is unbounded and the container is being OOM-killed", and `hpa-missing-requests` with `resources-requests-missing` is "The autoscaler cannot work without resource requests". The list is `correlate.Relations`. Otherwise the title names the worst finding's rule and how many more there are.
 - Groups come most severe first, then largest.
 
 Text output lists the groups under "Root causes:" before the findings, and the HTML report links each group to its findings. With `--llm`, each group also gets a short narrative. It must come back as `{"group_id", "narrative"}`, may cite only finding IDs from that group, and goes through the same name check as explanations. A rejected narrative is dropped, and the group is still shown. Without `--llm`, groups have no narrative.
