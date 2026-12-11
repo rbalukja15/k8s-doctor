@@ -34,15 +34,19 @@ var authMarkers = []string{
 	"refresh token",
 	"refresh_token",
 	"invalid_grant",
-	"oidc",
+	"oidc-login",
 	"token is expired",
 	"token has expired",
 	"token expired",
-	"unauthorized",
 }
 
 // ClassifyError says why collecting from a cluster failed.
 func ClassifyError(err error) string {
+	// A 403 is a missing grant, not expired credentials, even when the
+	// user name it quotes looks like oidc:alice.
+	if apierrors.IsForbidden(err) {
+		return FailureOther
+	}
 	if apierrors.IsUnauthorized(err) {
 		return FailureAuth
 	}

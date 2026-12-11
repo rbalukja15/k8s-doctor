@@ -114,10 +114,23 @@ func TestCheckContextsFlagErrors(t *testing.T) {
 		{[]string{"check", "--cluster", "--all-contexts", "--llm"}, "--llm is not supported"},
 		{[]string{"check", "--manifests", "testdata", "--all-contexts"}, "only apply to --cluster"},
 		{[]string{"snapshot", "--cluster", "--context", "a,b"}, "one --context at most"},
+		{[]string{"check", "--cluster", "--context", "a,b", "--patches"}, "not supported with several contexts"},
 	} {
 		code, _, errOut := run(c.args...)
 		if code != cli.ExitUsage || !strings.Contains(errOut, c.want) {
 			t.Errorf("%v: code %d, stderr %q", c.args, code, errOut)
 		}
+	}
+}
+
+func TestCheckContextsDuplicates(t *testing.T) {
+	kubeconfig := contextsKubeconfig(t)
+	code, out, errOut := run("check", "--cluster", "--kubeconfig", kubeconfig, "--context", "prod,prod", "--format", "json")
+	if code != cli.ExitOK {
+		t.Fatalf("code %d, stderr %s", code, errOut)
+	}
+	var rep report.MultiReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Targets) != 1 || rep.Targets[0].Path != "prod" {
+		t.Errorf("targets %+v, %v", rep.Targets, err)
 	}
 }

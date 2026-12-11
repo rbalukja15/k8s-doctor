@@ -144,3 +144,20 @@ func TestDescribeErrorUnreachable(t *testing.T) {
 		t.Errorf("got %s: %s", class, msg)
 	}
 }
+
+func TestForbiddenIsNotAuth(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"namespaces is forbidden: User \"oidc:alice\" cannot list resource \"namespaces\"","reason":"Forbidden","code":403}`))
+	}))
+	t.Cleanup(srv.Close)
+	kubeconfig := writeKubeconfig(t, map[string][2]string{"oidc-prod": {srv.URL}})
+	err := collectContext(kubeconfig, "oidc-prod", 5*time.Second)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if class, msg := collector.DescribeError("oidc-prod", err); class != collector.FailureOther || !strings.Contains(msg, "forbidden") {
+		t.Errorf("got %s: %s", class, msg)
+	}
+}

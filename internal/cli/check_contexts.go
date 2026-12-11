@@ -30,7 +30,7 @@ func (o *checkOptions) contextConflicts() error {
 	case o.llm:
 		return fmt.Errorf("%w: --llm is not supported with several contexts yet", errUsage)
 	case o.patches:
-		return fmt.Errorf("%w: --patches needs --manifests: only manifests can be patched", errUsage)
+		return fmt.Errorf("%w: --patches is not supported with several contexts; only manifests can be patched", errUsage)
 	}
 	return nil
 }
@@ -87,11 +87,16 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 	// rules then run one context at a time.
 	results := make([]report.TargetResult, len(names))
 	collected := make([]*snapshot.Snapshot, len(names))
+	// At most maxParallelContexts at a time: each holds a full cluster's
+	// lists in memory, and exec plugins may each open a login prompt.
+	slots := make(chan struct{}, maxParallelContexts)
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			snap, err := o.input.collectContext(name)
 			if err != nil {
 				class, msg := collector.DescribeError(name, err)
@@ -147,6 +152,8 @@ func runCheckContexts(o *checkOptions, env Env) (int, error) {
 	}
 	return ExitCodeFor(worst), nil
 }
+
+const maxParallelContexts = 4
 
 func contextStatus(class string) string {
 	switch class {
