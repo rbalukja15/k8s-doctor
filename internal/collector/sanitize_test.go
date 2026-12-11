@@ -12,6 +12,8 @@ func TestCredentialKey(t *testing.T) {
 		"clientSecret": true, "Authorization": true, "privateKey": true, "credentials": true,
 		"secretKey": true, // ends in "key", not "name"
 		"accessKey": true, "db_passwd": true, "bearer": true,
+		"passphrase": true, "sshKey": true, "psk": true, "dsn": true, "connectionString": true,
+		"signingKey": true, "auth": true, "basicAuth": true, "oauthIssuerURL": false, "passthrough": false,
 		"secretName": false, "tokenName": false, "tokenSecretName": false,
 		"replicas": false, "image": false, "keys": false,
 	} {
@@ -31,6 +33,10 @@ func TestSanitizeSpec(t *testing.T) {
 		{"name kept", `{"secretName":"tls"}`, `{"secretName":"tls"}`},
 		{"null kept", `{"password":null}`, `{"password":null}`},
 		{"env list", `{"env":[{"name":"A","value":"x"}]}`, `{"env":[{"name":"A"}]}`},
+		{"header match kept", `{"matches":[{"headers":[{"name":"x-tenant","value":"acme"}]}]}`, `{"matches":[{"headers":[{"name":"x-tenant","value":"acme"}]}]}`},
+		{"envoy map kept", `{"envoy":{"logLevel":"info"}}`, `{"envoy":{"logLevel":"info"}}`},
+		{"name key with a map", `{"passwordName":{"value":"x"}}`, `{"passwordName":"[REDACTED]"}`},
+		{"auth map", `{"auth":{"user":"u","pass":"p"}}`, `{"auth":"[REDACTED]"}`},
 		{"other env list", `{"extraEnv":[{"name":"A","value":"x"}]}`, `{"extraEnv":[{"name":"A"}]}`},
 		{"env map", `{"envVars":{"A":"x"}}`, `{"envVars":{"A":"[REDACTED]"}}`},
 		{"helm parameters", `{"helm":{"parameters":[{"name":"a","value":"x"}]}}`, `{"helm":{"parameters":[{"name":"a"}]}}`},

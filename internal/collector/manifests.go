@@ -322,18 +322,21 @@ func (b *builder) add(tm metav1.TypeMeta, doc []byte) error {
 	default:
 		// Every other kind (RBAC, CRDs, custom resources, older API
 		// versions) is kept in generic, sanitized form (ADR-0003).
+		// Kinds the snapshot does not model were skipped before ADR-0003,
+		// so nothing about them may start failing the run: a document
+		// that does not decode, has no name (a values.yaml with a kind:
+		// key) or repeats an object (one Application per environment
+		// folder) is skipped, keeping the first.
 		var o genericObject
-		return decodeInto(doc, &o, func() error {
-			if o.Name == "" || o.Kind == "" {
-				// A nameless document in a plain folder (a values.yaml
-				// with a kind: key) is not an object; kinds the
-				// snapshot does not model were skipped before ADR-0003,
-				// so this must not start failing the run.
-				return nil
-			}
-			n := o.normalize(group)
-			return b.addObject(group+"/"+n.Kind, n.Namespace, n.Name, func() { b.s.Objects = append(b.s.Objects, n) })
-		})
+		if json.Unmarshal(doc, &o) != nil || o.Name == "" || o.Kind == "" {
+			return nil
+		}
+		key := snapshot.ResourceRef{Kind: group + "/" + o.Kind, Namespace: o.Namespace, Name: o.Name}.String()
+		if b.seen[key] {
+			return nil
+		}
+		n := o.normalize(group)
+		return b.addObject(group+"/"+n.Kind, n.Namespace, n.Name, func() { b.s.Objects = append(b.s.Objects, n) })
 	}
 }
 
