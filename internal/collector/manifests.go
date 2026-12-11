@@ -55,7 +55,7 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 		Source:        snapshot.Source{Path: filepath.ToSlash(filepath.Clean(dir))},
 	}
 
-	if kfile := findKustomization(dir); kfile != "" {
+	if kfile := KustomizationFile(dir); kfile != "" {
 		overlay, err := readOverlay(dir, kfile)
 		if err != nil {
 			return nil, err
@@ -93,7 +93,7 @@ func Manifests(dir string) (*snapshot.Snapshot, error) {
 // dir holds a kustomization, otherwise every manifest file. Patch drafting
 // (#18) edits these and rebuilds a spec with Spec.
 func Documents(dir string) ([][]byte, error) {
-	if findKustomization(dir) != "" {
+	if KustomizationFile(dir) != "" {
 		return buildKustomization(dir)
 	}
 	return readPlainDir(dir)
@@ -110,7 +110,9 @@ func Spec(docs [][]byte) (snapshot.Spec, error) {
 	return b.spec(), nil
 }
 
-func findKustomization(dir string) string {
+// KustomizationFile returns the name of the kustomization file in dir, or
+// "" if dir holds none.
+func KustomizationFile(dir string) string {
 	for _, name := range kustomizationFiles {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return name
@@ -155,7 +157,7 @@ func buildKustomization(dir string) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return splitDocuments(out)
+	return SplitDocuments(out)
 }
 
 // readPlainDir parses every manifest file under dir in lexical order. A
@@ -171,7 +173,7 @@ func readPlainDir(dir string) ([][]byte, error) {
 			if path != dir && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
-			if path != dir && findKustomization(path) != "" {
+			if path != dir && KustomizationFile(path) != "" {
 				return fmt.Errorf("%s contains a kustomization; pass that directory (or an overlay) to analyze it built", path)
 			}
 			return nil
@@ -185,7 +187,7 @@ func readPlainDir(dir string) ([][]byte, error) {
 		if err != nil {
 			return err
 		}
-		fileDocs, err := splitDocuments(data)
+		fileDocs, err := SplitDocuments(data)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -195,9 +197,9 @@ func readPlainDir(dir string) ([][]byte, error) {
 	return docs, err
 }
 
-// splitDocuments splits a multi-document YAML (or a JSON) stream and
+// SplitDocuments splits a multi-document YAML (or a JSON) stream and
 // converts each non-empty document to JSON.
-func splitDocuments(data []byte) ([][]byte, error) {
+func SplitDocuments(data []byte) ([][]byte, error) {
 	r := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
 	var docs [][]byte
 	for {
