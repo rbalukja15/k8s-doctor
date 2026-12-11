@@ -138,3 +138,18 @@ func TestCauseBuildsKeyedByRestrictor(t *testing.T) {
 		t.Errorf("none: cause %q, err %v", cause, err)
 	}
 }
+
+// TestCauseCycle: kustomizations that include each other do not loop.
+// kustomize rejects the cycle, so both fail, and the walk stops at the
+// first directory it has already seen.
+func TestCauseCycle(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"a/kustomization.yaml": "resources: [../b]\n",
+		"b/kustomization.yaml": "resources: [../a]\n",
+	})
+	cause, err := targets.Cause(root, filepath.Join(root, "a"), collector.ManifestOptions{}, nil)
+	if cause != "b" || err == nil {
+		t.Errorf("cause %q, err %v", cause, err)
+	}
+}
