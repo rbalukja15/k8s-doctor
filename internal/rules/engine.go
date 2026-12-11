@@ -32,6 +32,10 @@ type Engine struct {
 	reg       *Registry
 	cfg       *config.Config
 	overrides map[string]Severity
+	// configured holds rules set up with their params; needsParams the
+	// rules that cannot run without params and have none.
+	configured  map[string]Rule
+	needsParams map[string]bool
 }
 
 // NewEngine validates cfg against the registry and returns an engine.
@@ -40,8 +44,20 @@ func NewEngine(reg *Registry, cfg *config.Config) (*Engine, error) {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
-	e := &Engine{reg: reg, cfg: cfg, overrides: map[string]Severity{}}
+	e := &Engine{reg: reg, cfg: cfg, overrides: map[string]Severity{}, configured: map[string]Rule{}, needsParams: map[string]bool{}}
 	var errs []error
+	for _, rule := range reg.All() {
+		id := rule.ID()
+		configured, err := configure(rule, cfg.Rules[id].Params)
+		switch {
+		case errors.Is(err, ErrParamsRequired):
+			e.needsParams[id] = true
+		case err != nil:
+			errs = append(errs, fmt.Errorf("config: rule %q: %w", id, err))
+		default:
+			e.configured[id] = configured
+		}
+	}
 	for id, rc := range cfg.Rules {
 		if _, ok := reg.Get(id); !ok {
 			errs = append(errs, fmt.Errorf("config: unknown rule %q", id))
@@ -82,6 +98,14 @@ func (e *Engine) Run(s *snapshot.Snapshot) Result {
 			res.NotRun = append(res.NotRun, NotRun{RuleID: id, Reason: "disabled in config"})
 			continue
 		}
+		if e.needsParams[id] {
+			res.NotRun = append(res.NotRun, NotRun{
+				RuleID: id,
+				Reason: fmt.Sprintf("needs rules.%s.params in the config file; run `k8s-doctor rules` for an example", id),
+			})
+			continue
+		}
+		rule = e.configured[id]
 		if !slices.Contains(rule.Modes(), s.Mode) {
 			res.NotRun = append(res.NotRun, NotRun{
 				RuleID: id,
