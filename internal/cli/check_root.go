@@ -27,8 +27,8 @@ func (o *checkOptions) rootConflicts() error {
 	switch {
 	case in.snapshotPath != "" || in.cluster || in.manifests != "":
 		return fmt.Errorf("%w: --root cannot be combined with --snapshot, --cluster or --manifests", errUsage)
-	case in.kubeconfig != "" || in.kubeContext != "" || len(in.namespaces) > 0 || in.skipSecrets:
-		return fmt.Errorf("%w: --kubeconfig, --context, --namespace and --skip-secrets only apply to --cluster", errUsage)
+	case in.clusterFlagsSet():
+		return fmt.Errorf("%w: --kubeconfig, --context, --all-contexts, --namespace and --skip-secrets only apply to --cluster", errUsage)
 	case o.format == "html":
 		return fmt.Errorf("%w: --root supports --format text or json; html is single-input for now", errUsage)
 	case o.llm:

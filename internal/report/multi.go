@@ -22,10 +22,24 @@ const (
 	TargetOK          = "ok"
 	TargetBuildFailed = "build-failed"
 	TargetSkipped     = "skipped"
+	// A context of a multi-context cluster run (#53) that could not be
+	// collected: its credentials were rejected, its API server did not
+	// answer, or something else failed.
+	TargetAuthFailed    = "auth-failed"
+	TargetUnreachable   = "unreachable"
+	TargetCollectFailed = "collect-failed"
 )
 
 // TargetStatuses lists every target status, in report order.
-func TargetStatuses() []string { return []string{TargetOK, TargetBuildFailed, TargetSkipped} }
+func TargetStatuses() []string {
+	return []string{TargetOK, TargetBuildFailed, TargetSkipped, TargetAuthFailed, TargetUnreachable, TargetCollectFailed}
+}
+
+// CollectFailed reports whether the status is one of a context that could
+// not be collected.
+func CollectFailed(status string) bool {
+	return status == TargetAuthFailed || status == TargetUnreachable || status == TargetCollectFailed
+}
 
 // MultiReport is the v2 report: one result per target of a repository.
 type MultiReport struct {
@@ -41,8 +55,11 @@ type MultiReport struct {
 // MultiInput describes what a multi-target run analyzed.
 type MultiInput struct {
 	Mode snapshot.Mode `json:"mode"`
-	// Root is the repository root, as given.
-	Root string `json:"root"`
+	// Root is the repository root, as given, of a --root run.
+	Root string `json:"root,omitempty"`
+	// Contexts are the kubeconfig contexts of a cluster run over several
+	// contexts.
+	Contexts []string `json:"contexts,omitempty"`
 	// Filter is the --targets pattern, when one narrowed the targets.
 	Filter string `json:"filter,omitempty"`
 	// Changed are the changed files that narrowed the run to the targets
@@ -73,8 +90,8 @@ type TargetResult struct {
 	// Path is relative to the root, with forward slashes. For a skipped
 	// Application source it is the path or chart the source names.
 	Path string `json:"path"`
-	// Source is how the target was found: argocd or leaf. It is empty for
-	// a file discovery could not read.
+	// Source is how the target was found: argocd or leaf, or context for a
+	// kubeconfig context. It is empty for a file discovery could not read.
 	Source       string   `json:"source,omitempty"`
 	Applications []string `json:"applications,omitempty"`
 	Overlay      string   `json:"overlay,omitempty"`
@@ -194,7 +211,11 @@ func (r *MultiReport) WriteJSON(w io.Writer) error {
 // each target's findings, then a totals line short enough for a CI log.
 func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 	t := &textWriter{w: bufio.NewWriter(w), color: opts.Color}
-	header := fmt.Sprintf("k8s-doctor %s · %s mode · %s · %d %s", r.Tool.Version, r.Input.Mode, r.Input.Root, len(r.Targets), plural(len(r.Targets), "target", "targets"))
+	where := r.Input.Root
+	if where == "" {
+		where = "kubeconfig contexts"
+	}
+	header := fmt.Sprintf("k8s-doctor %s · %s mode · %s · %d %s", r.Tool.Version, r.Input.Mode, where, len(r.Targets), plural(len(r.Targets), "target", "targets"))
 	if r.Input.Filter != "" {
 		header += " matching " + r.Input.Filter
 	}
@@ -214,12 +235,13 @@ func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 	}
 
 	// Columns are padded before styling, so color codes do not skew them.
-	pathWidth := 0
+	pathWidth, statusWidth := 0, len(TargetBuildFailed)
 	for _, tr := range r.Targets {
 		pathWidth = max(pathWidth, utf8.RuneCountInString(tr.Path))
+		statusWidth = max(statusWidth, len(tr.Status))
 	}
 	for _, tr := range r.Targets {
-		status := fmt.Sprintf("%-*s", len(TargetBuildFailed), tr.Status)
+		status := fmt.Sprintf("%-*s", statusWidth, tr.Status)
 		t.printf("%s  %-*s  %s\n", t.style(statusStyle(tr.Status), status), pathWidth, tr.Path, t.targetLine(tr))
 		if n := len(tr.SelectedBy); n > 0 {
 			const shown = 3
@@ -227,7 +249,7 @@ func (r *MultiReport) WriteText(w io.Writer, opts TextOptions) error {
 			if n > shown {
 				line += fmt.Sprintf(" (+%d more)", n-shown)
 			}
-			t.printf("%s  %s\n", strings.Repeat(" ", len(TargetBuildFailed)), t.style(dim, "changed: "+line))
+			t.printf("%s  %s\n", strings.Repeat(" ", statusWidth), t.style(dim, "changed: "+line))
 		}
 	}
 
@@ -286,6 +308,9 @@ func (r *MultiReport) totalsLine(t *textWriter) string {
 	if n := s.ByStatus[TargetSkipped]; n > 0 {
 		line += fmt.Sprintf(" · %d skipped", n)
 	}
+	if n := s.ByStatus[TargetAuthFailed] + s.ByStatus[TargetUnreachable] + s.ByStatus[TargetCollectFailed]; n > 0 {
+		line += " · " + t.style(red, fmt.Sprintf("%d not collected", n))
+	}
 	line += fmt.Sprintf(" · %d %s", s.Total, plural(s.Total, "finding", "findings"))
 	if parts := t.severityCounts(s.BySeverity); len(parts) > 0 {
 		line += " (" + strings.Join(parts, ", ") + ")"
@@ -297,7 +322,7 @@ func statusStyle(status string) string {
 	switch status {
 	case TargetOK:
 		return green
-	case TargetBuildFailed:
+	case TargetBuildFailed, TargetAuthFailed, TargetUnreachable, TargetCollectFailed:
 		return red
 	}
 	return dim

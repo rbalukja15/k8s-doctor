@@ -1,0 +1,123 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rbalukja15/k8s-doctor/internal/cli"
+	"github.com/rbalukja15/k8s-doctor/internal/report"
+)
+
+// contextsKubeconfig writes a kubeconfig whose "prod" context reaches an
+// empty cluster and whose "staging" context's token is rejected.
+func contextsKubeconfig(t *testing.T) string {
+	t.Helper()
+	ok := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadataList") {
+			_, _ = w.Write([]byte(`{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{},"items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"kind":"List","apiVersion":"v1","metadata":{},"items":[]}`))
+	}))
+	expired := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}`))
+	}))
+	t.Cleanup(ok.Close)
+	t.Cleanup(expired.Close)
+	cfg := `apiVersion: v1
+kind: Config
+current-context: prod
+clusters:
+- {name: prod, cluster: {server: "` + ok.URL + `", insecure-skip-tls-verify: true}}
+- {name: staging, cluster: {server: "` + expired.URL + `", insecure-skip-tls-verify: true}}
+users:
+- {name: u, user: {token: test}}
+contexts:
+- {name: prod, context: {cluster: prod, user: u}}
+- {name: staging, context: {cluster: staging, user: u}}
+`
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCheckContexts(t *testing.T) {
+	kubeconfig := contextsKubeconfig(t)
+	const authMsg = "context staging: credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
+	for _, args := range [][]string{
+		{"--context", "staging,prod"},
+		{"--context", "prod", "--context", "staging"},
+		{"--all-contexts"},
+	} {
+		code, out, errOut := run(append([]string{"check", "--cluster", "--kubeconfig", kubeconfig, "--format", "json"}, args...)...)
+		if code != cli.ExitError {
+			t.Errorf("%v: code %d, stderr %s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "check: "+authMsg+"\n") || !strings.Contains(errOut, "1 of 2 contexts not collected") {
+			t.Errorf("%v: stderr %q", args, errOut)
+		}
+		validateV2(t, []byte(out))
+		var rep report.MultiReport
+		if err := json.Unmarshal([]byte(out), &rep); err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Targets) != 2 || strings.Join(rep.Input.Contexts, ",") != "prod,staging" {
+			t.Fatalf("%v: targets %+v, contexts %v", args, rep.Targets, rep.Input.Contexts)
+		}
+		prod, staging := rep.Targets[0], rep.Targets[1]
+		if prod.Path != "prod" || prod.Status != report.TargetOK || prod.Source != "context" {
+			t.Errorf("%v: prod %+v", args, prod)
+		}
+		if staging.Path != "staging" || staging.Status != report.TargetAuthFailed || staging.Error != authMsg {
+			t.Errorf("%v: staging %+v", args, staging)
+		}
+		if rep.Summary.ByStatus[report.TargetAuthFailed] != 1 || rep.Summary.ByStatus[report.TargetOK] != 1 {
+			t.Errorf("%v: byStatus %v", args, rep.Summary.ByStatus)
+		}
+	}
+
+	code, out, _ := run("check", "--cluster", "--kubeconfig", kubeconfig, "--context", "prod,staging", "--color", "never")
+	if code != cli.ExitError || !strings.Contains(out, "auth-failed   staging  "+authMsg) || !strings.Contains(out, "1 not collected") {
+		t.Errorf("text: code %d\n%s", code, out)
+	}
+}
+
+func TestCheckSingleContextAuth(t *testing.T) {
+	kubeconfig := contextsKubeconfig(t)
+	code, _, errOut := run("check", "--cluster", "--kubeconfig", kubeconfig, "--context", "staging")
+	want := "check: context staging: credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry\n"
+	if code != cli.ExitError || errOut != want {
+		t.Errorf("code %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut := run("check", "--cluster", "--kubeconfig", kubeconfig); code != cli.ExitOK {
+		t.Errorf("current context: code %d, stderr %q", code, errOut)
+	}
+}
+
+func TestCheckContextsFlagErrors(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"check", "--cluster", "--context", "a", "--all-contexts"}, "cannot be combined"},
+		{[]string{"check", "--cluster", "--context", "a,b", "--format", "html"}, "html is single-input"},
+		{[]string{"check", "--cluster", "--all-contexts", "--llm"}, "--llm is not supported"},
+		{[]string{"check", "--manifests", "testdata", "--all-contexts"}, "only apply to --cluster"},
+		{[]string{"snapshot", "--cluster", "--context", "a,b"}, "one --context at most"},
+	} {
+		code, _, errOut := run(c.args...)
+		if code != cli.ExitUsage || !strings.Contains(errOut, c.want) {
+			t.Errorf("%v: code %d, stderr %q", c.args, code, errOut)
+		}
+	}
+}

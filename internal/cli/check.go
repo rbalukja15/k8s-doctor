@@ -138,6 +138,12 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	if o.root != "" {
 		return runCheckRoot(o, env)
 	}
+	if o.input.cluster && o.input.multiContext() {
+		if o.targets != "" || o.failOnBuildError || len(o.changed) > 0 || o.diffBase != "" {
+			return 0, fmt.Errorf("%w: --targets, --fail-on-build-error, --changed and --diff-base need --root", errUsage)
+		}
+		return runCheckContexts(o, env)
+	}
 	if o.targets != "" || o.failOnBuildError || len(o.changed) > 0 || o.diffBase != "" {
 		return 0, fmt.Errorf("%w: --targets, --fail-on-build-error, --changed and --diff-base need --root", errUsage)
 	}

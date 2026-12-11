@@ -3,6 +3,7 @@
 ```console
 $ k8s-doctor --cluster                                   # the current kubeconfig context, read-only
 $ k8s-doctor --cluster --context prod --namespace shop   # one context, selected namespaces
+$ k8s-doctor --cluster --context dev,staging,prod        # several contexts, one v2 target each
 $ k8s-doctor snapshot --cluster > snapshot.json          # collect only, analyze later or elsewhere
 $ k8s-doctor --manifests deploy/overlays/prod           # a kustomize overlay, built in-process
 $ k8s-doctor --manifests deploy/                         # a folder of plain manifests
@@ -23,6 +24,8 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 - Read-only: the collector only issues `get` (on namespaces) and `list` requests. [`deploy/rbac/readonly-clusterrole.yaml`](../deploy/rbac/readonly-clusterrole.yaml) is the minimal ClusterRole, plus a ServiceAccount and binding to run it under. For a single namespace, [`deploy/rbac/readonly-role-namespaced.yaml`](../deploy/rbac/readonly-role-namespaced.yaml) is a Role with no Secret access, used with `--namespace <ns> --skip-secrets`.
 - Without `--namespace`, each kind is listed once across the cluster and system namespaces (`kube-system`, `kube-public`, `kube-node-lease`, `local-path-storage`) are dropped. Name namespaces with `--namespace` to narrow it, or to include a system namespace explicitly. Lists are paged, 500 objects at a time.
 - Any refused or failed request fails the run, naming the resource and, for a 403, the missing grant. A partial snapshot would let rules pass on data they never saw.
+- Expired or rejected credentials (a 401, an expired token, a failing exec plugin such as kubelogin, an OIDC refresh error) give one line instead of the client error: `context <name>: credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry`. An API server that does not answer within `--timeout` or refuses the connection gives `context <name>: API server unreachable: <reason>`.
+- Several contexts (`--context a,b` or repeated, or `--all-contexts` for every context of the kubeconfig) are collected at the same time and independently, each with its own `--timeout`, and `check` writes a [v2 report](#multi-target-report-v2) with one target per context (`source` `context`). A context that could not be read is a target with status `auth-failed`, `unreachable` or `collect-failed` and the one-line reason, and every other context is still checked. The run then exits 1 after the report, and stderr names each context that was not read, so a CI job does not pass on a cluster nobody looked at. `--format html`, `--llm` and `--patches` are single-input for now. `snapshot` takes one context. The RBAC files are the same: each context needs the same read-only grant.
 - Secrets and ConfigMaps are listed through the metadata API, so their values are never sent to k8s-doctor. In cluster mode the snapshot records their names only, not their key names. `--skip-secrets` leaves Secrets out entirely.
 - `list` on Secrets cluster-wide is a sensitive grant even though k8s-doctor only reads metadata: anything using the same identity could read the values. Bind the ClusterRole only to k8s-doctor, or use `--skip-secrets` and drop the `secrets` entry.
 - Pods, init container statuses (marked `init`) and Events go into `runtime`. Event messages are kept as controllers wrote them and can include names, URLs or other text you may not want to share; the snapshot's `source.cluster` is your kubeconfig context name. Review a snapshot before sharing it. Each Pod is attributed to its top-level workload (ReplicaSet to Deployment, Job to CronJob). Events retain their involved object and include an optional top-level owner for ReplicaSet or Job events. Jobs created by a CronJob are folded into the CronJob rather than listed as workloads.
@@ -44,7 +47,8 @@ Exactly one of `--cluster`, `--manifests` and `--snapshot` is required. `k8s-doc
 | `--snapshot <file>` | | Analyze a snapshot JSON file ([ADR-0002](adr/0002-collector-and-snapshot.md)). |
 | `--cluster` | | Analyze a live cluster, read-only. |
 | `--kubeconfig <file>` | `$KUBECONFIG` or `~/.kube/config` | Kubeconfig for `--cluster`. |
-| `--context <name>` | current context | Kubeconfig context for `--cluster`. |
+| `--context <name>` | current context | Kubeconfig context for `--cluster`. Repeatable or comma-separated with `check`: several contexts write a v2 report, one target each. |
+| `--all-contexts` | off | With `--cluster`, check every context of the kubeconfig, one v2 target each. |
 | `--namespace <ns>` | all but system namespaces | Namespaces for `--cluster`, repeatable or comma-separated. |
 | `--skip-secrets` | off | With `--cluster`, do not list Secrets, so the identity needs no access to them. |
 | `--timeout` | `2m` | Time limit for collecting from the cluster. |
@@ -191,7 +195,7 @@ It takes `--base` and `--target` (both required), plus `--config`, `--format`, `
 | Code | Meaning |
 |---|---|
 | 0 | No findings at or above `--fail-on`. |
-| 1 | Error: unreadable input or config, unknown rule ID, failed write; with `--root --fail-on-build-error`, a target that failed to build. |
+| 1 | Error: unreadable input or config, unknown rule ID, failed write; with `--root --fail-on-build-error`, a target that failed to build; with several contexts, a context that could not be read. |
 | 2 | Usage error: bad flag value, no input or more than one. |
 | 10, 11, 12, 13 | Findings at or above `--fail-on`; the worst is low, medium, high or critical. |
 
@@ -231,11 +235,11 @@ The JSON report is the single source of truth: the terminal output, the HTML rep
 
 ### Multi-target report (v2)
 
-`check --root --format json` writes `schemaVersion` `"v2"`, validated by [`internal/report/schema/report.v2.json`](../internal/report/schema/report.v2.json), which `k8s-doctor schema v2` prints. Findings, groups and rules have exactly the v1 shape; a test keeps the shared definitions identical.
+`check --root --format json`, and `check --cluster` over several contexts, write `schemaVersion` `"v2"`, validated by [`internal/report/schema/report.v2.json`](../internal/report/schema/report.v2.json), which `k8s-doctor schema v2` prints. Findings, groups and rules have exactly the v1 shape; a test keeps the shared definitions identical.
 
 | Field | Contents |
 |---|---|
 | `schemaVersion`, `tool`, `generatedAt`, `rules` | As in v1. |
-| `input` | Mode (`manifest`), `root` as given, the `--targets` `filter` if any, the `changed` files and `diffBase` of a run narrowed by a change, and whether the LLM was used. |
-| `summary` | Number of `targets`, `byStatus` counts for `ok`, `build-failed` and `skipped`, then the v1 totals across all targets: `total`, `bySeverity`, `worst`, `rulesRun`, `rulesNotRun`. |
-| `targets` | In discovery order, skipped sources last. Each has `path`, `source` (`argocd` or `leaf`), `applications`, `overlay`, `status`, `error` (the build error, or why it was skipped), `causedBy` (the deepest failing kustomization the target includes, when there is one) and `causeError` (its own build error), `notRun` (rules that ran for the run but failed on this target's objects, with the reason; the text line names them), `selectedBy` (the changed files that reached it, in a run narrowed by a change) and its own `findings` and `groups`. Only an `ok` target has findings. |
+| `input` | Mode (`manifest`, or `cluster` with several contexts), `root` as given (a `--root` run), the `contexts` of a cluster run, the `--targets` `filter` if any, the `changed` files and `diffBase` of a run narrowed by a change, and whether the LLM was used. |
+| `summary` | Number of `targets`, `byStatus` counts for `ok`, `build-failed`, `skipped`, `auth-failed`, `unreachable` and `collect-failed`, then the v1 totals across all targets: `total`, `bySeverity`, `worst`, `rulesRun`, `rulesNotRun`. |
+| `targets` | In discovery order, skipped sources last. Each has `path` (the context name in a cluster run), `source` (`argocd`, `leaf` or `context`), `applications`, `overlay`, `status`, `error` (the build error, why it was skipped, or why a context was not read), `causedBy` (the deepest failing kustomization the target includes, when there is one) and `causeError` (its own build error), `notRun` (rules that ran for the run but failed on this target's objects, with the reason; the text line names them), `selectedBy` (the changed files that reached it, in a run narrowed by a change) and its own `findings` and `groups`. Only an `ok` target has findings. |

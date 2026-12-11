@@ -1,0 +1,101 @@
+package collector
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/tools/clientcmd"
+)
+
+// Why a cluster could not be collected.
+const (
+	// FailureAuth: the credentials were rejected or could not be obtained
+	// (a 401, an expired token, a failing exec plugin, an OIDC refresh).
+	FailureAuth = "auth"
+	// FailureUnreachable: the API server did not answer in time or could
+	// not be reached at all.
+	FailureUnreachable = "unreachable"
+	// FailureOther is anything else, such as a missing permission.
+	FailureOther = "other"
+)
+
+// authMarkers are error texts of credential failures that reach the
+// collector without an API status: an exec plugin (kubelogin, cloud CLIs)
+// or an OIDC auth provider fails before any request is sent.
+var authMarkers = []string{
+	"getting credentials",
+	"exec plugin",
+	"refresh token",
+	"refresh_token",
+	"invalid_grant",
+	"oidc",
+	"token is expired",
+	"token has expired",
+	"token expired",
+	"unauthorized",
+}
+
+// ClassifyError says why collecting from a cluster failed.
+func ClassifyError(err error) string {
+	if apierrors.IsUnauthorized(err) {
+		return FailureAuth
+	}
+	text := strings.ToLower(err.Error())
+	if slices.ContainsFunc(authMarkers, func(m string) bool { return strings.Contains(text, m) }) {
+		return FailureAuth
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) {
+		return FailureUnreachable
+	}
+	return FailureOther
+}
+
+// DescribeError classifies err and returns one line for the user that
+// names the context. A credential failure gets the same advice whatever
+// the plugin said, because the fix is the same.
+func DescribeError(contextName string, err error) (string, string) {
+	class := ClassifyError(err)
+	switch class {
+	case FailureAuth:
+		return class, "context " + contextName + ": credentials expired or invalid, re-authenticate (e.g. run your kubelogin/oidc-login command) and retry"
+	case FailureUnreachable:
+		reason := err.Error()
+		var urlErr *url.Error
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "timed out (see --timeout)"
+		case errors.As(err, &urlErr):
+			reason = urlErr.Err.Error()
+		}
+		return class, "context " + contextName + ": API server unreachable: " + oneLine(reason)
+	}
+	return class, "context " + contextName + ": " + oneLine(err.Error())
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// KubeContexts lists the context names of the kubeconfig (explicit path,
+// or the default loading rules), sorted.
+func KubeContexts(kubeconfig string) ([]string, error) {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	if kubeconfig != "" {
+		rules.ExplicitPath = kubeconfig
+	}
+	raw, err := rules.Load()
+	if err != nil {
+		return nil, fmt.Errorf("load kubeconfig: %w", err)
+	}
+	names := make([]string, 0, len(raw.Contexts))
+	for name := range raw.Contexts {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names, nil
+}

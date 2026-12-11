@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -15,7 +16,10 @@ type inputOptions struct {
 	snapshotPath string
 	cluster      bool
 	kubeconfig   string
-	kubeContext  string
+	// kubeContexts are the --context values; check collects several, one
+	// target each (#53), and every other command takes one at most.
+	kubeContexts listFlag
+	allContexts  bool
 	namespaces   listFlag
 	skipSecrets  bool
 	timeout      time.Duration
@@ -38,12 +42,45 @@ func (i *inputOptions) register(fs *flag.FlagSet, allowSnapshot bool) {
 	}
 	fs.BoolVar(&i.cluster, "cluster", false, "read a live cluster, read-only (see deploy/rbac for the minimal ClusterRole)")
 	fs.StringVar(&i.kubeconfig, "kubeconfig", "", "kubeconfig for --cluster (default $KUBECONFIG or ~/.kube/config)")
-	fs.StringVar(&i.kubeContext, "context", "", "kubeconfig context for --cluster (default: current context)")
+	if allowSnapshot {
+		fs.Var(&i.kubeContexts, "context", "kubeconfig context for --cluster (default: current context); repeatable or comma-separated, several write a v2 report with one target per context")
+		fs.BoolVar(&i.allContexts, "all-contexts", false, "with --cluster, check every context of the kubeconfig, one target each (v2 report)")
+	} else {
+		fs.Var(&i.kubeContexts, "context", "kubeconfig context for --cluster (default: current context)")
+	}
 	fs.Var(&i.namespaces, "namespace", "namespaces for --cluster (repeatable, comma-separated; default all but system namespaces)")
 	fs.BoolVar(&i.skipSecrets, "skip-secrets", false, "with --cluster, do not list Secrets, so the identity needs no access to them")
 	fs.DurationVar(&i.timeout, "timeout", 2*time.Minute, "time limit for collecting from the cluster")
 	fs.StringVar(&i.manifests, "manifests", "", "read a folder of plain manifests, or a kustomize overlay built in-process")
 	fs.StringVar(&i.loadRestrictor, "load-restrictor", collector.LoadRootOnly, "kustomize load restrictor: rootOnly (files only in or below the overlay) or none")
+}
+
+func (i *inputOptions) clusterFlagsSet() bool {
+	return i.kubeconfig != "" || len(i.kubeContexts) > 0 || i.allContexts || len(i.namespaces) > 0 || i.skipSecrets
+}
+
+// multiContext reports whether the run covers several contexts.
+func (i *inputOptions) multiContext() bool {
+	return len(i.kubeContexts) > 1 || i.allContexts
+}
+
+// collectContext reads one context ("" is the current one).
+func (i *inputOptions) collectContext(name string) (*snapshot.Snapshot, error) {
+	opts := collector.ClusterOptions{Kubeconfig: i.kubeconfig, Context: name, Namespaces: i.namespaces, SkipSecrets: i.skipSecrets}
+	clients, err := collector.NewClients(opts)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), i.timeout)
+	defer cancel()
+	return collector.Cluster(ctx, clients, opts)
+}
+
+func contextLabel(name string) string {
+	if name == "" {
+		return "(current)"
+	}
+	return name
 }
 
 func (i *inputOptions) load() (*snapshot.Snapshot, error) {
@@ -59,8 +96,12 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 		}
 		return nil, fmt.Errorf("%w: exactly one of --cluster or --manifests is required", errUsage)
 	}
-	if !i.cluster && (i.kubeconfig != "" || i.kubeContext != "" || len(i.namespaces) > 0 || i.skipSecrets) {
-		return nil, fmt.Errorf("%w: --kubeconfig, --context, --namespace and --skip-secrets only apply to --cluster", errUsage)
+	if !i.cluster && i.clusterFlagsSet() {
+		return nil, fmt.Errorf("%w: --kubeconfig, --context, --all-contexts, --namespace and --skip-secrets only apply to --cluster", errUsage)
+	}
+	if i.multiContext() {
+		// check runs these itself; snapshot writes one cluster.
+		return nil, fmt.Errorf("%w: one --context at most here; check takes several", errUsage)
 	}
 	lr, err := collector.ParseLoadRestrictor(i.loadRestrictor)
 	if err != nil {
@@ -71,14 +112,17 @@ func (i *inputOptions) load() (*snapshot.Snapshot, error) {
 	}
 	switch {
 	case i.cluster:
-		opts := collector.ClusterOptions{Kubeconfig: i.kubeconfig, Context: i.kubeContext, Namespaces: i.namespaces, SkipSecrets: i.skipSecrets}
-		clients, err := collector.NewClients(opts)
-		if err != nil {
-			return nil, err
+		name := ""
+		if len(i.kubeContexts) == 1 {
+			name = i.kubeContexts[0]
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), i.timeout)
-		defer cancel()
-		return collector.Cluster(ctx, clients, opts)
+		snap, err := i.collectContext(name)
+		if err != nil {
+			if class, msg := collector.DescribeError(contextLabel(name), err); class != collector.FailureOther {
+				return nil, errors.New(msg)
+			}
+		}
+		return snap, err
 	case i.manifests != "":
 		return collector.ManifestsWith(i.manifests, collector.ManifestOptions{LoadRestrictor: i.loadRestrictor, InspectKeys: i.inspectKeys})
 	default:
