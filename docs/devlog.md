@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: More kinds in the snapshot (#43, manifest mode)
+
+- Ingress, NetworkPolicy, SealedSecret and KongPlugin/KongClusterPlugin get typed models; every other object is kept as a sanitized generic object, as ADR-0003 decides. Snapshot schema is now `v1alpha2`; `v1alpha1` snapshots still load.
+- SealedSecret ciphertext, template data and Kong plugin config values decode into the same value-discarding type as Secret data, so they are never held as strings.
+- Generic specs are walked once: credential-looking keys are redacted whatever the value's type (keys ending in `name` kept, so `secretName` survives), `{name, value}` entries lose their value under env-like keys (`env`, `extraEnv`, `envVars`, `environment`, ...) and `parameters`, but not elsewhere, since HTTPRoute header matches have the same shape and are routing data; env maps keep only their keys, Helm `values` blobs are redacted, and URLs lose userinfo and `?token=` style values. Annotations on every kind get the same key and URL treatment. An unmodeled document that does not decode, has no name (a `values.yaml` with a `kind:` key) or repeats an object (one Application per environment folder) is skipped, keeping the first, since those kinds were skipped entirely before. `last-applied-configuration` is dropped everywhere; KongCredential is metadata only; specs over 64 KiB are left out with a note.
+- Selectors keep `nil` (absent) apart from `{}` (everything), since a NetworkPolicy with `podSelector: {}` means every pod.
+
 ## 2026-12-07: LLM explanations with a faithfulness check
 
 - `--llm` now asks for `{"finding_id", "explanation"}` per finding and checks the answer mechanically before it reaches the report. A wrong ID, a reply that is not the object, or a name of a snapshot object the prompt never contained are rejected, and the rule description stands in.

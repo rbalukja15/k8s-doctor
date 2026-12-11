@@ -1,0 +1,78 @@
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: gadget, namespace: shop}
+spec:
+  replicas: 2
+  secretName: gadget-tls
+  auth:
+    password: widget-password-leak-value
+    apiKey: widget-apikey-leak-value
+  template:
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/gadget:1.0
+          env:
+            - {name: MODE, value: widget-env-leak-value}
+  tokens: [widget-token-list-leak-value]
+  extraEnv:
+    - {name: DB_PASS, value: widget-extraenv-leak-value}
+  envVars: {DB_PASS: widget-envmap-leak-value}
+  passphrase: widget-passphrase-leak-value
+  sshKey: widget-sshkey-leak-value
+  passwordName: {value: widget-namekey-leak-value}
+  callback: https://bot:widget-userinfo-leak-value@hooks.example.com/x?token=widget-query-leak-value&mode=ok
+data:
+  topLevel: widget-data-leak-value
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: no-spec, namespace: shop}
+status:
+  phase: Ready
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: reader}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: shop, namespace: argocd}
+spec:
+  source:
+    repoURL: https://deploy:argo-repo-leak-value@git.example.com/shop.git
+    path: deploy/shop
+    helm:
+      values: |
+        db: {password: argo-values-leak-value}
+      parameters:
+        - {name: image.tag, value: argo-param-leak-value}
+---
+# A values file with a kind key and no name is not an object.
+kind: Widget
+replicas: 3
+---
+# The same Application again (another environment folder): the first is kept.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: shop, namespace: argocd}
+spec:
+  source: {path: deploy/shop-copy}
+---
+# An unmodeled kind whose metadata does not decode is skipped.
+apiVersion: example.com/v1
+kind: Widget
+metadata: just-a-string
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: shop, namespace: shop}
+spec:
+  rules:
+    - matches:
+        - headers:
+            - {name: x-tenant, value: acme}

@@ -1,0 +1,247 @@
+{
+  "schemaVersion": "v1alpha2",
+  "mode": "manifest",
+  "source": {
+    "path": "testdata/objects"
+  },
+  "spec": {
+    "ingresses": [
+      {
+        "name": "shop",
+        "namespace": "shop",
+        "annotations": {
+          "cert-manager.io/cluster-issuer": "issuer-a",
+          "example.com/auth-token": "[REDACTED]",
+          "konghq.com/plugins": "shop-ip-allow",
+          "nginx.ingress.kubernetes.io/auth-url": "https://[REDACTED]@auth.example.com/check"
+        },
+        "ingressClassName": "kong-a",
+        "rules": [
+          {
+            "host": "shop.example.com",
+            "paths": [
+              {
+                "path": "/",
+                "pathType": "Prefix",
+                "backend": {
+                  "service": "web",
+                  "port": "80"
+                }
+              }
+            ]
+          },
+          {
+            "host": "admin.internal.example.com",
+            "paths": [
+              {
+                "path": "/admin",
+                "pathType": "Prefix",
+                "backend": {
+                  "service": "admin",
+                  "port": "http"
+                }
+              }
+            ]
+          }
+        ],
+        "tls": [
+          {
+            "hosts": [
+              "shop.example.com",
+              "admin.internal.example.com"
+            ],
+            "secretName": "shop-tls"
+          }
+        ]
+      }
+    ],
+    "networkPolicies": [
+      {
+        "name": "web-ingress",
+        "namespace": "shop",
+        "podSelector": {
+          "matchLabels": {
+            "app": "web"
+          }
+        },
+        "policyTypes": [
+          "Ingress",
+          "Egress"
+        ],
+        "ingress": [
+          {
+            "peers": [
+              {
+                "namespaceSelector": {
+                  "matchLabels": {
+                    "kubernetes.io/metadata.name": "kong"
+                  }
+                }
+              },
+              {
+                "ipBlock": {
+                  "cidr": "10.0.0.0/8",
+                  "except": [
+                    "10.1.0.0/16"
+                  ]
+                }
+              }
+            ],
+            "ports": [
+              {
+                "protocol": "TCP",
+                "port": "8080"
+              }
+            ]
+          }
+        ],
+        "egress": [
+          {
+            "peers": [
+              {
+                "podSelector": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sealedSecrets": [
+      {
+        "name": "db",
+        "namespace": "shop",
+        "scope": "namespace-wide",
+        "template": {
+          "name": "db-credentials",
+          "type": "Opaque",
+          "labels": {
+            "app": "shop"
+          }
+        },
+        "keys": [
+          "password"
+        ]
+      }
+    ],
+    "kongPlugins": [
+      {
+        "kind": "KongClusterPlugin",
+        "name": "global-rate-limit",
+        "plugin": "rate-limiting",
+        "configKeys": [
+          "minute"
+        ]
+      },
+      {
+        "kind": "KongPlugin",
+        "name": "shop-ip-allow",
+        "namespace": "shop",
+        "plugin": "ip-restriction",
+        "configKeys": [
+          "allow"
+        ]
+      }
+    ],
+    "objects": [
+      {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "name": "shop",
+        "namespace": "argocd",
+        "spec": {
+          "source": {
+            "helm": {
+              "parameters": [
+                {
+                  "name": "image.tag"
+                }
+              ],
+              "values": "[REDACTED]"
+            },
+            "path": "deploy/shop",
+            "repoURL": "https://[REDACTED]@git.example.com/shop.git"
+          }
+        }
+      },
+      {
+        "apiVersion": "configuration.konghq.com/v1",
+        "kind": "KongCredential",
+        "name": "partner",
+        "namespace": "shop",
+        "note": "spec not kept: this kind holds credentials"
+      },
+      {
+        "apiVersion": "example.com/v1",
+        "kind": "Widget",
+        "name": "gadget",
+        "namespace": "shop",
+        "spec": {
+          "auth": "[REDACTED]",
+          "callback": "https://[REDACTED]@hooks.example.com/x?token=[REDACTED]\u0026mode=ok",
+          "envVars": {
+            "DB_PASS": "[REDACTED]"
+          },
+          "extraEnv": [
+            {
+              "name": "DB_PASS"
+            }
+          ],
+          "passphrase": "[REDACTED]",
+          "passwordName": "[REDACTED]",
+          "replicas": 2,
+          "secretName": "gadget-tls",
+          "sshKey": "[REDACTED]",
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "MODE"
+                    }
+                  ],
+                  "image": "registry.example.com/gadget:1.0",
+                  "name": "app"
+                }
+              ]
+            }
+          },
+          "tokens": "[REDACTED]"
+        }
+      },
+      {
+        "apiVersion": "example.com/v1",
+        "kind": "Widget",
+        "name": "no-spec",
+        "namespace": "shop"
+      },
+      {
+        "apiVersion": "gateway.networking.k8s.io/v1",
+        "kind": "HTTPRoute",
+        "name": "shop",
+        "namespace": "shop",
+        "spec": {
+          "rules": [
+            {
+              "matches": [
+                {
+                  "headers": [
+                    {
+                      "name": "x-tenant",
+                      "value": "acme"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "name": "reader"
+      }
+    ]
+  }
+}

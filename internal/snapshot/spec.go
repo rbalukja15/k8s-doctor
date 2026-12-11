@@ -22,6 +22,13 @@ type Spec struct {
 	HorizontalPodAutoscalers []HorizontalPodAutoscaler `json:"horizontalPodAutoscalers,omitempty"`
 	ConfigMaps               []ConfigRef               `json:"configMaps,omitempty"`
 	Secrets                  []ConfigRef               `json:"secrets,omitempty"`
+	Ingresses                []Ingress                 `json:"ingresses,omitempty"`
+	NetworkPolicies          []NetworkPolicy           `json:"networkPolicies,omitempty"`
+	SealedSecrets            []SealedSecret            `json:"sealedSecrets,omitempty"`
+	KongPlugins              []KongPlugin              `json:"kongPlugins,omitempty"`
+	// Objects are every other rendered object, kept in sanitized generic
+	// form for custom rules (ADR-0003). Manifest mode only for now.
+	Objects []Object `json:"objects,omitempty"`
 }
 
 // Namespace is a cluster-scoped Namespace object.
