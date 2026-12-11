@@ -14,6 +14,11 @@ spec:
           image: registry.example.com/gadget:1.0
           env:
             - {name: MODE, value: widget-env-leak-value}
+  tokens: [widget-token-list-leak-value]
+  extraEnv:
+    - {name: DB_PASS, value: widget-extraenv-leak-value}
+  envVars: {DB_PASS: widget-envmap-leak-value}
+  callback: https://bot:widget-userinfo-leak-value@hooks.example.com/x?token=widget-query-leak-value&mode=ok
 data:
   topLevel: widget-data-leak-value
 ---
@@ -30,3 +35,20 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: shop, namespace: argocd}
+spec:
+  source:
+    repoURL: https://deploy:argo-repo-leak-value@git.example.com/shop.git
+    path: deploy/shop
+    helm:
+      values: |
+        db: {password: argo-values-leak-value}
+      parameters:
+        - {name: image.tag, value: argo-param-leak-value}
+---
+# A values file with a kind key and no name is not an object.
+kind: Widget
+replicas: 3

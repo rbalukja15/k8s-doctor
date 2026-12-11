@@ -11,7 +11,9 @@
         "namespace": "shop",
         "annotations": {
           "cert-manager.io/cluster-issuer": "issuer-a",
-          "konghq.com/plugins": "shop-ip-allow"
+          "example.com/auth-token": "[REDACTED]",
+          "konghq.com/plugins": "shop-ip-allow",
+          "nginx.ingress.kubernetes.io/auth-url": "https://[REDACTED]@auth.example.com/check"
         },
         "ingressClassName": "kong-a",
         "rules": [
@@ -142,6 +144,26 @@
     ],
     "objects": [
       {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "name": "shop",
+        "namespace": "argocd",
+        "spec": {
+          "source": {
+            "helm": {
+              "parameters": [
+                {
+                  "name": "image.tag"
+                }
+              ],
+              "values": "[REDACTED]"
+            },
+            "path": "deploy/shop",
+            "repoURL": "https://[REDACTED]@git.example.com/shop.git"
+          }
+        }
+      },
+      {
         "apiVersion": "configuration.konghq.com/v1",
         "kind": "KongCredential",
         "name": "partner",
@@ -158,6 +180,15 @@
             "apiKey": "[REDACTED]",
             "password": "[REDACTED]"
           },
+          "callback": "https://[REDACTED]@hooks.example.com/x?token=[REDACTED]\u0026mode=ok",
+          "envVars": {
+            "DB_PASS": "[REDACTED]"
+          },
+          "extraEnv": [
+            {
+              "name": "DB_PASS"
+            }
+          ],
           "replicas": 2,
           "secretName": "gadget-tls",
           "template": {
@@ -174,7 +205,8 @@
                 }
               ]
             }
-          }
+          },
+          "tokens": "[REDACTED]"
         }
       },
       {

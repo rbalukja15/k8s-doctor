@@ -3,6 +3,7 @@ package collector
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,11 +32,22 @@ var metadataOnlyKinds = map[string]bool{
 func annotations(m map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range m {
-		if k != lastApplied {
-			out[k] = v
+		switch {
+		case k == lastApplied:
+		case credentialKey(annotationName(k)):
+			out[k] = redacted
+		default:
+			out[k] = scrubString(v)
 		}
 	}
 	return nonEmpty(out)
+}
+
+// annotationName is the part of an annotation key after its prefix, so
+// "example.com/auth-token" is judged on "auth-token" and a domain that
+// happens to contain a marker does not redact every annotation under it.
+func annotationName(key string) string {
+	return key[strings.LastIndex(key, "/")+1:]
 }
 
 // Ingress normalizes a networking.k8s.io/v1 Ingress.
@@ -238,40 +250,86 @@ func sanitizeSpec(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(sanitize(v))
 }
 
+const redacted = "[REDACTED]"
+
+// sanitize applies ADR-0003 rules 4 and 6 to a decoded spec, in place:
+//   - a credential-looking key is redacted whatever its value's type;
+//   - a list entry with both name and value loses its value, which covers
+//     env lists under any key and Helm parameters;
+//   - an env-like key holding a map ({DB_PASS: x}) keeps only its keys;
+//   - Helm values blobs are redacted;
+//   - URLs lose their userinfo and credential-looking query values.
 func sanitize(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, child := range t {
-			if _, isString := child.(string); isString && credentialKey(k) {
-				t[k] = "[REDACTED]"
-				continue
+			switch {
+			case child == nil:
+			case credentialKey(k):
+				t[k] = redacted
+			case k == "helm":
+				if h, ok := child.(map[string]any); ok {
+					for _, blob := range []string{"values", "valuesObject"} {
+						if _, ok := h[blob]; ok {
+							h[blob] = redacted
+						}
+					}
+				}
+				t[k] = sanitize(child)
+			case envKey(k):
+				if m, ok := child.(map[string]any); ok {
+					for name := range m {
+						m[name] = redacted
+					}
+					continue
+				}
+				t[k] = sanitize(child)
+			default:
+				t[k] = sanitize(child)
 			}
-			if k == "env" {
-				dropEnvValues(child)
-			}
-			t[k] = sanitize(child)
 		}
 	case []any:
-		for i := range t {
-			t[i] = sanitize(t[i])
+		for i, e := range t {
+			if m, ok := e.(map[string]any); ok {
+				if _, hasName := m["name"]; hasName {
+					delete(m, "value")
+				}
+			}
+			t[i] = sanitize(e)
 		}
+	case string:
+		return scrubString(t)
 	}
 	return v
 }
 
-// dropEnvValues removes value from each {name, value} entry of an env list.
-func dropEnvValues(v any) {
-	list, ok := v.([]any)
-	if !ok {
-		return
+// envKey reports whether a key holds environment variables: env,
+// extraEnv, envVars, environment.
+func envKey(key string) bool {
+	k := strings.ToLower(key)
+	return strings.HasPrefix(k, "env") || strings.HasSuffix(k, "env") || strings.Contains(k, "envvar")
+}
+
+var (
+	urlUserinfo     = regexp.MustCompile(`(://)[^/@\s?#]+@`)
+	credentialQuery = regexp.MustCompile(`([?&;]([^=&;#\s]+)=)[^&;#\s]*`)
+)
+
+// scrubString removes the credentials a URL can carry: the userinfo
+// (https://user:pass@host) and query values whose names look like
+// credentials (?token=x).
+func scrubString(s string) string {
+	if !strings.Contains(s, "://") && !strings.Contains(s, "?") {
+		return s
 	}
-	for _, e := range list {
-		if m, ok := e.(map[string]any); ok {
-			if _, hasName := m["name"]; hasName {
-				delete(m, "value")
-			}
+	s = urlUserinfo.ReplaceAllString(s, "${1}"+redacted+"@")
+	return credentialQuery.ReplaceAllStringFunc(s, func(m string) string {
+		sub := credentialQuery.FindStringSubmatch(m)
+		if credentialKey(sub[2]) || strings.EqualFold(sub[2], "key") || strings.EqualFold(sub[2], "sig") {
+			return sub[1] + redacted
 		}
-	}
+		return m
+	})
 }
 
 // credentialKey reports whether a map key names a credential, on the same
@@ -282,7 +340,7 @@ func credentialKey(key string) bool {
 	if strings.HasSuffix(k, "name") {
 		return false
 	}
-	for _, marker := range []string{"apikey", "token", "password", "secret", "authorization", "credential", "privatekey"} {
+	for _, marker := range []string{"apikey", "token", "password", "passwd", "secret", "authorization", "bearer", "credential", "accesskey", "privatekey"} {
 		if strings.Contains(k, marker) {
 			return true
 		}
