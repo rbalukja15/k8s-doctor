@@ -113,7 +113,9 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 				filled, unresolved := fill(c.value, node)
 				u := upstream{source: c.value, field: field + seg, written: node, scheme: scheme, unresolved: unresolved}
 				if unresolved == "" {
-					u.host = hostOnly(filled)
+					if u.host = hostOnly(filled); u.host == "" {
+						continue // ":80" or an empty placeholder: no host to check
+					}
 				}
 				out = append(out, u)
 			}
