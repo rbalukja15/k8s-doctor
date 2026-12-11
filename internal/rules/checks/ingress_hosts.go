@@ -3,9 +3,9 @@ package checks
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -32,7 +32,7 @@ func ingressHosts(ing *snapshot.Ingress) []string {
 
 // internalHostParams are the params of ingress-internal-host-unrestricted.
 type internalHostParams struct {
-	InternalHosts []string `json:"internalHosts" doc:"host patterns that must only be reachable from allowed IPs; * matches any characters, including dots"`
+	InternalHosts []string `json:"internalHosts" doc:"host patterns that must only be reachable from allowed IPs, in Go path.Match syntax: * matches any characters including dots, ? one character, [a-z] a class, \\ escapes"`
 }
 
 // internalHostUnrestricted flags an Ingress that serves an internal host
@@ -50,7 +50,9 @@ func newInternalHostUnrestricted() rules.Rule {
 		modes:    ingressModes,
 		description: "An Ingress serves a host matching rules.ingress-internal-host-unrestricted.params.internalHosts, " +
 			"and none of the plugins in its konghq.com/plugins annotation is an enabled KongPlugin or KongClusterPlugin " +
-			"of type ip-restriction. The host is then reachable from anywhere the ingress controller is.",
+			"of type ip-restriction. The host is then reachable from anywhere the ingress controller is. " +
+			"Plugins Kong applies through the backing Service's konghq.com/plugins annotation are not seen (the snapshot " +
+			"does not keep Service annotations), so a host restricted only there is a false positive.",
 	}}
 }
 
@@ -133,7 +135,8 @@ func newTLSHostUncovered() rules.Rule {
 		modes:    ingressModes,
 		description: "An Ingress with a tls section routes a host that none of its tls[].hosts covers. cert-manager " +
 			"requests a certificate only for the listed hosts, so that host is served with a certificate for other names. " +
-			"A wildcard TLS host (*.example.com) covers exactly one label. Ingresses without any tls section are not checked.",
+			"A wildcard TLS host (*.example.com) covers exactly one label, and a tls entry with no hosts covers every host. " +
+			"Ingresses without any tls section are not checked.",
 	}}
 }
 
@@ -158,9 +161,15 @@ func (r tlsHostUncovered) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 		if len(ing.TLS) == 0 {
 			continue
 		}
+		var allTLSHosts []string
+		for _, t := range ing.TLS {
+			allTLSHosts = append(allTLSHosts, t.Hosts...)
+		}
 		for _, h := range ingressHosts(ing) {
+			// A tls entry without hosts applies to every host of the
+			// Ingress, with whatever names its certificate has.
 			covered := slices.ContainsFunc(ing.TLS, func(t snapshot.IngressTLS) bool {
-				return slices.ContainsFunc(t.Hosts, func(th string) bool { return tlsCovers(th, h) })
+				return len(t.Hosts) == 0 || slices.ContainsFunc(t.Hosts, func(th string) bool { return tlsCovers(th, h) })
 			})
 			if covered {
 				continue
@@ -169,17 +178,9 @@ func (r tlsHostUncovered) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 				Resource:  ing.Ref(),
 				FieldPath: "spec.rules[host=" + h + "].host",
 				Message:   "Ingress " + ing.Name + " routes " + h + ", which no tls entry covers",
-				Evidence:  map[string]string{"host": h, "tlsHosts": strings.Join(tlsHosts(ing), ",")},
+				Evidence:  map[string]string{"host": h, "tlsHosts": strings.Join(allTLSHosts, ",")},
 			})
 		}
-	}
-	return out
-}
-
-func tlsHosts(ing *snapshot.Ingress) []string {
-	var out []string
-	for _, t := range ing.TLS {
-		out = append(out, t.Hosts...)
 	}
 	return out
 }
@@ -256,20 +257,15 @@ func (r tlsSecretShared) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 			}
 		}
 	}
-	keys := make([]string, 0, len(uses))
-	for k := range uses {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	var out []rules.Finding
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(uses)) {
 		u := uses[key]
 		if len(u.hosts) <= r.maxHosts {
 			continue
 		}
 		secret := key[strings.Index(key, "/")+1:]
-		sort.Strings(u.hosts)
-		sort.Strings(u.ingresses)
+		slices.Sort(u.hosts)
+		slices.Sort(u.ingresses)
 		out = append(out, rules.Finding{
 			Resource:  u.first.Ref(),
 			FieldPath: "spec.tls[secretName=" + secret + "]",

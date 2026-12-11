@@ -1,4 +1,4 @@
-description: "Hosts covered across tls entries, by a wildcard and in another case, a host-less rule, and an Ingress without tls."
+description: "Hosts covered across tls entries, by a wildcard and in another case, a host-less rule, an Ingress without tls, and a tls entry without hosts (it covers every host)."
 kind: near-miss
 rules:
   - ingress-tls-host-uncovered
