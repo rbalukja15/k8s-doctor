@@ -153,7 +153,7 @@ kustomize:
       value: none
 ```
 
-When a target fails to build, k8s-doctor builds each local directory it includes (`resources` and `bases`, then `components`) on its own and follows the first one that fails, down to the deepest failing kustomization. That directory is reported as `causedBy`, relative to the root, and the target's `error` is then that directory's own error. A parent overlay that includes every tenant thus names the broken tenant. When every included directory builds, the target's own files are the problem and `causedBy` is empty.
+When a target fails to build, k8s-doctor builds each local directory it includes through `resources` and `bases` on its own and follows the first one that fails, down to the deepest failing kustomization. Components are not tried, since a component often cannot build without the parent it patches; the parent's error names a broken component anyway. Each directory is built at most once per run, so a broken shared layer under many tenants does not slow the run down. That directory is reported as `causedBy`, relative to the root, and the target's `error` is then that directory's own error. A parent overlay that includes every tenant thus names the broken tenant. When every included directory builds, the target's own files are the problem and `causedBy` is empty.
 
 `--root` writes the v2 report ([below](#multi-target-report-v2)); single-input runs keep writing v1. It supports `--format text` and `json`, `--report`, `--config`, `--enable-rule`, `--disable-rule`, `--fail-on`, `--color` and `--explain`; HTML, `--llm` and `--patches` are single-input for now.
 

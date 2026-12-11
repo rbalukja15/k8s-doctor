@@ -109,7 +109,13 @@ func Parse(data []byte) (*Config, error) {
 		if _, err := path.Match(e.Path, ""); err != nil {
 			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: bad path pattern %q: %w", i, e.Path, err)
 		}
-		if e.Value != "none" && e.Value != "rootOnly" {
+		// The same spellings as --load-restrictor, stored in the short form.
+		switch e.Value {
+		case "none", "LoadRestrictionsNone":
+			c.Kustomize.LoadRestrictor[i].Value = "none"
+		case "rootOnly", "LoadRestrictionsRootOnly":
+			c.Kustomize.LoadRestrictor[i].Value = "rootOnly"
+		default:
 			return nil, fmt.Errorf("kustomize.loadRestrictor[%d]: value must be none or rootOnly, got %q", i, e.Value)
 		}
 	}

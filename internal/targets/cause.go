@@ -6,24 +6,52 @@ import (
 	"github.com/rbalukja15/k8s-doctor/internal/collector"
 )
 
+// Builds remembers which directories build on their own, so a broken
+// shared layer under many failing targets is built once per run, not once
+// per target. The zero value is ready to use; it is not safe for
+// concurrent use.
+type Builds struct {
+	errs map[string]error
+}
+
+func (b *Builds) build(dir string, opts collector.ManifestOptions) error {
+	key := opts.LoadRestrictor + "\x00" + dir
+	if err, ok := b.errs[key]; ok {
+		return err
+	}
+	_, err := collector.DocumentsWith(dir, opts)
+	if b.errs == nil {
+		b.errs = map[string]error{}
+	}
+	b.errs[key] = err
+	return err
+}
+
 // Cause finds the deepest kustomization under a failing target that fails
 // to build on its own (#40). A parent overlay that includes every tenant
 // fails as a whole when one tenant is broken, and kustomize's error does
 // not always say which. Cause builds each local directory the
-// kustomization lists in resources and bases, then components, and follows
-// the first one that fails, until it reaches a kustomization whose
-// children all build. Resources come first so a broken tenant is found
-// before a component that might not build without its parent.
+// kustomization lists in resources and bases and follows the first one
+// that fails, until it reaches a kustomization whose children all build.
+//
+// Components are not tried: a component patches resources its parent
+// provides, so it often fails on its own for no fault of its own, and
+// blaming it would hide the real error. The parent's error names a broken
+// component anyway.
 //
 // It returns that directory relative to root with its own build error, or
-// "" when every child of dir builds, so dir itself is the cause.
-func Cause(root, dir string, opts collector.ManifestOptions) (string, error) {
+// "" when every child of dir builds, so dir itself is the cause. builds
+// may be nil.
+func Cause(root, dir string, opts collector.ManifestOptions, builds *Builds) (string, error) {
+	if builds == nil {
+		builds = &Builds{}
+	}
 	seen := map[string]bool{}
 	cur := filepath.Clean(dir)
 	var curErr error
 	for {
 		seen[cur] = true
-		child, childErr := failingChild(cur, opts, seen)
+		child, childErr := failingChild(cur, opts, seen, builds)
 		if childErr == nil {
 			break
 		}
@@ -37,12 +65,12 @@ func Cause(root, dir string, opts collector.ManifestOptions) (string, error) {
 
 // failingChild returns the first local kustomization dir lists that fails
 // to build alone, with its error, or a nil error when none fails.
-func failingChild(dir string, opts collector.ManifestOptions, seen map[string]bool) (string, error) {
+func failingChild(dir string, opts collector.ManifestOptions, seen map[string]bool, builds *Builds) (string, error) {
 	k, err := readRefs(dir)
 	if err != nil {
 		return "", nil
 	}
-	for _, ref := range k.Refs {
+	for _, ref := range k.Includes {
 		if isRemote(ref) {
 			continue
 		}
@@ -50,7 +78,10 @@ func failingChild(dir string, opts collector.ManifestOptions, seen map[string]bo
 		if seen[child] || !isDir(child) || !isKustomization(child) {
 			continue
 		}
-		if _, err := collector.DocumentsWith(child, opts); err != nil {
+		if c, err := readRefs(child); err == nil && c.Component {
+			continue
+		}
+		if err := builds.build(child, opts); err != nil {
 			return child, err
 		}
 	}

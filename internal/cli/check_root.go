@@ -143,18 +143,19 @@ func runCheckRoot(o *checkOptions, env Env) (int, error) {
 // part, so a worker pool would buy little.
 func checkTargets(root string, ts []targets.Target, build func(targets.Target) collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) []report.TargetResult {
 	results := make([]report.TargetResult, len(ts))
+	builds := &targets.Builds{}
 	for i, t := range ts {
-		results[i] = checkTarget(root, t, build(t), reg, engine, runWide)
+		results[i] = checkTarget(root, t, build(t), reg, engine, runWide, builds)
 	}
 	return results
 }
 
-func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus) report.TargetResult {
+func checkTarget(root string, t targets.Target, opts collector.ManifestOptions, reg *rules.Registry, engine *rules.Engine, runWide []report.RuleStatus, builds *targets.Builds) report.TargetResult {
 	tr := report.TargetResult{Status: report.TargetOK}
 	snap, err := collector.ManifestsWith(filepath.Join(root, filepath.FromSlash(t.Path)), opts)
 	if err != nil {
 		tr.Status, tr.Error = report.TargetBuildFailed, err.Error()
-		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts); causeErr != nil {
+		if cause, causeErr := targets.Cause(root, filepath.Join(root, filepath.FromSlash(t.Path)), opts, builds); causeErr != nil {
 			tr.CausedBy, tr.Error = cause, causeErr.Error()
 		}
 	} else {
