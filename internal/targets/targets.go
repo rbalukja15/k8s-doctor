@@ -100,7 +100,7 @@ func Discover(root string) (Result, error) {
 				// A kustomization file that is a symlink out of the root
 				// is not read, as for Application files.
 				if f := filepath.Join(p, k); !within(root, f) {
-					res.Skipped = append(res.Skipped, Skipped{Source: SourceLeaf, File: relPath(root, f), Path: relPath(root, p), Reason: "symlink leaves the root"})
+					res.Skipped = append(res.Skipped, Skipped{Source: SourceLeaf, File: relPath(root, f), Path: relPath(root, p), Reason: "symlink leaves the root; the folders it uses are not known, so some of them may be listed as targets"})
 				} else {
 					kustomizations = append(kustomizations, p)
 				}
@@ -368,12 +368,12 @@ func leafKustomizations(root string, dirs []string) ([]Target, []Skipped) {
 			if isRemote(ref) {
 				continue
 			}
-			referenced[filepath.Clean(filepath.Join(dir, filepath.FromSlash(ref)))] = true
+			referenced[realPath(filepath.Join(dir, filepath.FromSlash(ref)))] = true
 		}
 	}
 	targets := []Target{}
 	for _, dir := range dirs {
-		if referenced[filepath.Clean(dir)] || component[dir] || unreadable[dir] {
+		if referenced[realPath(dir)] || component[dir] || unreadable[dir] {
 			continue
 		}
 		targets = append(targets, Target{Path: relPath(root, dir), Source: SourceLeaf})
@@ -442,6 +442,16 @@ func readRefs(dir string) (refs, error) {
 
 // within reports whether dir, with symlinks resolved, is root or below it.
 // root is already resolved.
+// realPath resolves symlinks so a reference through a symlinked folder
+// matches the walked folder it points at. A path that does not resolve
+// is used as written.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
 func within(root, dir string) bool {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {

@@ -224,6 +224,16 @@ func TestLoadRestrictor(t *testing.T) {
 		t.Errorf("config entry: code %d, stderr %q\n%s", code, errOut, out)
 	}
 
+	// A config entry beats the flag for its path only: with the flag at
+	// none and initech pinned to rootOnly, initech alone fails.
+	if err := os.WriteFile(cfg, []byte("kustomize:\n  loadRestrictor:\n    - path: deployables/*/overlays/prod/tenant/initech\n      value: rootOnly\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = run("check", "--root", gitopsRoot, "--config", cfg, "--load-restrictor", "none", "--fail-on-build-error", "--color", "never")
+	if code != cli.ExitError || strings.Count(out, "build-failed") != 1 || !strings.Contains(out, "initech") {
+		t.Errorf("config rootOnly over flag none: code %d, stderr %q\n%s", code, errOut, out)
+	}
+
 	initech := gitopsRoot + "/deployables/webshop/overlays/prod/tenant/initech"
 	if code, _, errOut := run("check", "--manifests", initech, "--load-restrictor", "LoadRestrictionsNone"); code != cli.ExitOK {
 		t.Errorf("--manifests: code %d, stderr %q", code, errOut)
