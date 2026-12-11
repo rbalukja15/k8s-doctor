@@ -1,0 +1,14 @@
+description: "Two external hosts and a URL filled from a Secret, next to in-cluster hosts that are not reported."
+kind: positive
+rules:
+  - upstream-unverified
+findings:
+  - rule: upstream-unverified
+    resource: ConfigMap/shop/gateway
+    field: data[DOCS_URL]
+  - rule: upstream-unverified
+    resource: ConfigMap/shop/gateway
+    field: data[PAYMENTS_URL]
+  - rule: upstream-unverified
+    resource: ConfigMap/shop/gateway
+    field: data[DB_URL]

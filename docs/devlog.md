@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Gateway upstreams (#52, manifest mode)
+
+- Upstreams come from two places: inspected `*_URL` values (one URL each) and APISIX upstream nodes, inline on routes or listed. `${VAR}`s are filled from the inspected section's resolved placeholders; one from a Secret makes the upstream unverified rather than guessed.
+- `svc.ns` is ambiguous with `example.com`. It counts as in-cluster only when `ns` is a namespace the output knows; `svc.ns.svc[.cluster.local]` always does. A short name is a Service in the config's namespace.
+- There is no info severity, so "external dependency, unverified" is its own low rule, `upstream-unverified`, which can be disabled without losing `upstream-service-missing`.
+- Cluster mode (live Services) is #54.
+
 ## 2026-12-11: APISIX routes (#51)
 
 - `internal/apisix` reads the routes and upstreams of a standalone `apisix.yaml`: uri/uris, methods, plugins (raw, so any plugin's config can be read), inline upstreams and `upstream_id`. Upstream nodes come as a list or as a `host:port` map; both read into the same host list. Placeholders stay as written.

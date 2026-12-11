@@ -1,0 +1,28 @@
+# A misspelled short name, a svc.ns host in a namespace the output has but
+# with no such Service, and an APISIX node naming a missing Service.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: shop}
+data:
+  CATALOG_SERVICE_URL: http://catalgo:8080
+  KEYCLOAK_URL: http://keycloack.auth/realms/shop
+  apisix.yaml: |
+    upstreams:
+      - id: orders
+        nodes:
+          - {host: orders.shop.svc.cluster.local, port: 8080, weight: 1}
+    #END
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalog, namespace: shop}
+spec:
+  selector: {app: catalog}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: auth}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8080}]

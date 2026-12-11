@@ -1,0 +1,7 @@
+inspect:
+  configMapKeys: ["*_URL", apisix.yaml]
+rules:
+  gateway-internal-https:
+    params:
+      inClusterHosts:
+        - {host: auth.example.com, service: keycloak.auth}

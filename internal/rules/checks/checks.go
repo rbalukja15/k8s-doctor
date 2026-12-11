@@ -49,6 +49,9 @@ func All() []rules.Rule {
 		newTLSSecretShared(),
 		newSecretRefMissing(),
 		newMutationRouteUnscoped(),
+		newUpstreamServiceMissing(),
+		newUpstreamUnverified(),
+		newGatewayInternalHTTPS(),
 	}
 }
 

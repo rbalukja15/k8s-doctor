@@ -1,0 +1,29 @@
+# The in-cluster URL, plain http to the public host (not this rule's
+# concern), another public https host, and an APISIX upstream with the
+# default http scheme.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: gateway, namespace: shop}
+data:
+  OIDC_ISSUER_URL: http://keycloak.auth/realms/shop
+  LEGACY_URL: http://auth.example.com/realms/shop
+  PAYMENTS_URL: https://pay.example.com
+  apisix.yaml: |
+    upstreams:
+      - id: auth
+        nodes: [{host: auth.example.com, port: 80, weight: 1}]
+    #END
+---
+apiVersion: v1
+kind: Service
+metadata: {name: catalog, namespace: shop}
+spec:
+  selector: {app: catalog}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: auth}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8080}]
