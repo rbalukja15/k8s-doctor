@@ -104,9 +104,14 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 			if scheme == "" {
 				scheme = "http"
 			}
-			for _, node := range up.Hosts() {
+			nodes := up.Hosts()
+			for j, node := range nodes {
+				seg := "[" + node + "]"
+				if slices.Index(nodes, node) != j {
+					seg = fmt.Sprintf("[%d]", j) // the same node listed twice
+				}
 				filled, unresolved := fill(c.value, node)
-				u := upstream{source: c.value, field: field + "[" + node + "]", written: node, scheme: scheme, unresolved: unresolved}
+				u := upstream{source: c.value, field: field + seg, written: node, scheme: scheme, unresolved: unresolved}
 				if unresolved == "" {
 					u.host = hostOnly(filled)
 				}
@@ -121,10 +126,24 @@ func upstreams(s *snapshot.Snapshot, src upstreamSources) []upstream {
 		}
 		for i := range c.config.Upstreams {
 			up := &c.config.Upstreams[i]
-			add(base+".upstreams[id="+up.ID+"].nodes", up)
+			seg := "upstreams[id=" + up.ID + "]"
+			if up.ID == "" || slices.IndexFunc(c.config.Upstreams, func(o apisix.Upstream) bool { return o.ID == up.ID }) != i {
+				seg = fmt.Sprintf("upstreams[%d]", i)
+			}
+			add(base+"."+seg+".nodes", up)
 		}
 	}
 	return out
+}
+
+// loopback reports whether host is the pod itself (a sidecar), which is
+// neither a Service nor an external dependency.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func hostOnly(hostport string) string {
@@ -141,7 +160,7 @@ func inCluster(host, configNamespace string, namespaces map[string]bool) (svc, n
 	if net.ParseIP(host) != nil || host == "localhost" || host == "" {
 		return "", "", false
 	}
-	host = strings.TrimSuffix(host, ".cluster.local")
+	host = strings.TrimSuffix(strings.TrimSuffix(host, "."), ".cluster.local")
 	parts := strings.Split(host, ".")
 	switch {
 	case len(parts) == 1:
@@ -272,7 +291,7 @@ func (r upstreamUnverified) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 		case u.unresolved != "":
 			why = "its address has a placeholder whose value is not known"
 		default:
-			if _, _, ok := inCluster(u.host, u.source.Namespace, namespaces); ok {
+			if _, _, ok := inCluster(u.host, u.source.Namespace, namespaces); ok || loopback(u.host) {
 				continue
 			}
 			why = "host " + u.host + " is outside the output (external dependency)"
@@ -360,7 +379,7 @@ func (r gatewayInternalHTTPS) Evaluate(s *snapshot.Snapshot) []rules.Finding {
 		out = append(out, rules.Finding{
 			Resource:  u.ref(),
 			FieldPath: u.field,
-			Message:   "upstream " + u.written + " reaches in-cluster Service " + svc + " through its public HTTPS host; use http://" + svc,
+			Message:   "upstream " + u.written + " reaches in-cluster Service " + svc + " through its public HTTPS host; use the in-cluster Service over http (http://" + svc + " on its port)",
 			Evidence:  map[string]string{"host": u.host, "service": svc, "suggested": "http://" + svc},
 		})
 	}
