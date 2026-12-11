@@ -77,6 +77,25 @@ type Finding struct {
 	rules.Finding
 	Category    string      `json:"category"`
 	Explanation Explanation `json:"explanation"`
+	// Patch is a suggested fix that passed both patch gates (#18), shown
+	// and never applied. Only set with check --patches.
+	Patch *Patch `json:"patch,omitempty"`
+}
+
+// Patch actions.
+const (
+	PatchModify = "modify"
+	PatchCreate = "create"
+)
+
+// Patch is a suggested manifest change for one finding.
+type Patch struct {
+	// Action is modify (change Resource) or create (add Resource).
+	Action   string               `json:"action"`
+	Resource snapshot.ResourceRef `json:"resource"`
+	// Diff is a unified diff of the object's YAML.
+	Diff string `json:"diff"`
+	Note string `json:"note,omitempty"`
 }
 
 // Explanation is the human-readable "why this matters" for a finding.
@@ -117,6 +136,8 @@ type Options struct {
 	Groups []correlate.Group
 	// Narratives are LLM root-cause narratives keyed by group ID.
 	Narratives map[string]string
+	// Patches are gated patches keyed by finding ID.
+	Patches map[string]Patch
 }
 
 // Build assembles a report from an engine result. Finding and rule order
@@ -165,10 +186,15 @@ func Build(snap *snapshot.Snapshot, reg *rules.Registry, engine *rules.Engine, r
 		if text, ok := opts.Explanations[f.ID]; ok && text != "" {
 			explanation = Explanation{Text: text, Source: SourceLLM}
 		}
+		var patch *Patch
+		if p, ok := opts.Patches[f.ID]; ok {
+			patch = &p
+		}
 		r.Findings = append(r.Findings, Finding{
 			Finding:     f,
 			Category:    rule.Category(),
 			Explanation: explanation,
+			Patch:       patch,
 		})
 	}
 	for _, g := range opts.Groups {

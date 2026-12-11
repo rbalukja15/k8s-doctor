@@ -111,6 +111,17 @@
             "text": { "type": "string", "minLength": 1 },
             "source": { "enum": ["rule", "llm"] }
           }
+        },
+        "patch": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "resource", "diff"],
+          "properties": {
+            "action": { "enum": ["modify", "create"] },
+            "resource": { "$ref": "#/$defs/resource" },
+            "diff": { "type": "string", "minLength": 1 },
+            "note": { "type": "string" }
+          }
         }
       }
     },

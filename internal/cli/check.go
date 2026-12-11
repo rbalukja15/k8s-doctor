@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rbalukja15/k8s-doctor/internal/collector"
 	"github.com/rbalukja15/k8s-doctor/internal/config"
 	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/llm"
+	"github.com/rbalukja15/k8s-doctor/internal/patch"
 	"github.com/rbalukja15/k8s-doctor/internal/report"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
 	"github.com/rbalukja15/k8s-doctor/internal/rules/checks"
@@ -72,6 +74,8 @@ type checkOptions struct {
 	explain    bool
 	enable     listFlag
 	disable    listFlag
+	patches    bool
+	schemas    string
 }
 
 func check(args []string, env Env) int {
@@ -93,6 +97,8 @@ func check(args []string, env Env) int {
 	fs.BoolVar(&o.explain, "explain", false, "print each finding's explanation in text output")
 	fs.Var(&o.enable, "enable-rule", "enable rules by ID (repeatable, comma-separated)")
 	fs.Var(&o.disable, "disable-rule", "disable rules by ID (repeatable, comma-separated)")
+	fs.BoolVar(&o.patches, "patches", false, "with --manifests, suggest patches that pass the schema and re-run gates (shown, never applied)")
+	fs.StringVar(&o.schemas, "schemas", defaultSchemaDir(env), "Kubernetes JSON schema directory for --patches (make schemas; or $"+schemaDirEnv+")")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -126,6 +132,9 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 	color, err := useColor(o.color, env)
 	if err != nil {
 		return 0, err
+	}
+	if o.patches && o.input.manifests == "" {
+		return 0, fmt.Errorf("%w: --patches needs --manifests: only manifests can be patched", errUsage)
 	}
 
 	snap, err := o.input.load()
@@ -186,6 +195,12 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 			fmt.Fprintf(env.Stderr, "warning: LLM explanations failed for %d of %d findings (first failure: %s); using rule descriptions\n", failed, len(res.Findings), reason)
 		}
 	}
+	var patches map[string]report.Patch
+	if o.patches {
+		if patches, err = draftPatches(o, snap, engine, res.Findings, env); err != nil {
+			return 0, err
+		}
+	}
 	rep := report.Build(snap, reg, engine, res, report.Options{
 		Version:      version.Version,
 		Now:          time.Now(),
@@ -193,6 +208,7 @@ func runCheck(o *checkOptions, env Env) (int, error) {
 		Explanations: explanations,
 		Groups:       groups,
 		Narratives:   narratives,
+		Patches:      patches,
 	})
 
 	if o.reportPath != "" {
@@ -267,6 +283,62 @@ func explainFindings(ctx context.Context, provider llm.Client, findings []rules.
 		explanations[result.id] = result.text
 	}
 	return explanations, failed, firstFailure
+}
+
+// schemaDirEnv overrides the default --schemas directory.
+const schemaDirEnv = "K8S_DOCTOR_SCHEMAS"
+
+// defaultSchemaDir is $K8S_DOCTOR_SCHEMAS, or where make schemas puts the
+// schemas when run from the repository root.
+func defaultSchemaDir(env Env) string {
+	if env.Getenv != nil {
+		if dir := env.Getenv(schemaDirEnv); dir != "" {
+			return dir
+		}
+	}
+	return ".cache/schemas/v1.31.0-standalone-strict"
+}
+
+// draftPatches drafts and gates a patch per finding and reports on stderr
+// how many a gate suppressed.
+func draftPatches(o *checkOptions, snap *snapshot.Snapshot, engine *rules.Engine, findings []rules.Finding, env Env) (map[string]report.Patch, error) {
+	docs, err := collector.Documents(o.input.manifests)
+	if err != nil {
+		return nil, err
+	}
+	d, err := patch.New(docs, snap, engine, o.schemas)
+	if err != nil {
+		return nil, err
+	}
+	drafted, suppressed := d.DraftAll(findings)
+	out := make(map[string]report.Patch, len(drafted))
+	for id, p := range drafted {
+		out[id] = report.Patch{Action: p.Action, Resource: p.Resource, Diff: p.Diff, Note: p.Note}
+	}
+	var gated, setup []patch.Suppressed
+	for _, s := range suppressed {
+		if s.Setup {
+			setup = append(setup, s)
+		} else {
+			gated = append(gated, s)
+		}
+	}
+	if len(setup) > 0 {
+		fmt.Fprintf(env.Stderr, "warning: %d %s not shown because %s has no schema for the kind (first: %s); check --schemas\n",
+			len(setup), plural(len(setup), "patch is", "patches are"), o.schemas, setup[0].Reason)
+	}
+	if len(gated) > 0 {
+		fmt.Fprintf(env.Stderr, "note: %d drafted %s failed a gate and %s not shown (first: %s)\n",
+			len(gated), plural(len(gated), "patch", "patches"), plural(len(gated), "is", "are"), gated[0].Reason)
+	}
+	return out, nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // narrateGroups asks for a root-cause narrative per group, with the same

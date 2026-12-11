@@ -31,9 +31,9 @@ flowchart LR
 | Overlay drift | `internal/drift` | #14, #28–#30 | Matching, field diff, `drift` command, eval scoring and HTML section done (#28–#30, #21, #19); per-target v2 report waits for #41 |
 | LLM client, redaction, `--no-llm` | `internal/llm` | #26 | Implemented |
 | Explain / correlate | `internal/llm`, `internal/correlate` | #16, #17 | Done: explanations and group narratives, both behind the faithfulness check |
-| Patch drafting | — | #18 | Planned |
+| Patch drafting | `internal/patch` | #18 | Done for rule templates (`--patches`), behind the schema and re-run gates; LLM-drafted patches not started |
 | JSON + terminal report, CLI | `internal/report`, `internal/cli` | #20 | Done |
-| HTML report | `internal/report` | #19 | Done (`--format html`), with root-cause groups; patches appear with #18 |
+| HTML report | `internal/report` | #19 | Done (`--format html`), with root-cause groups and patches |
 | Eval | `internal/eval`, `cmd/eval` | #21 | `make eval` and `make eval-llm` (faithfulness pass rate) done |
 
 ## Key contracts

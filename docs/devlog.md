@@ -2,6 +2,13 @@
 
 Short notes on what was built and what was learned, newest first.
 
+## 2026-12-11: Validated patches
+
+- Patches come from per-rule templates, not the LLM: each edits a deep copy of the parsed manifest at the finding's field path (`containers[name=app]`-style segments), or creates a new object for `pdb-missing`. LLM-drafted patches for rules without a template are left for later; they would go through the same gates.
+- Gate one validates the patched object with kubeconform v0.7.0 (v0.8.0 needs Go 1.26) against the same offline schemas `make schemas` fetches. Gate two swaps the object into the manifest set and re-runs the engine; the patch survives only if its finding is gone and no new finding ID appears.
+- The re-run gate earned its place on the first run: setting `privileged: false` alone uncovered `security-privilege-escalation`, because a privileged container implies escalation. The template now sets both.
+- The diff is a small LCS unified diff of the object's YAML, so the module takes no diff dependency.
+
 ## 2026-12-11: Root-cause groups
 
 - Findings group by the workload they are about; a PDB finding joins the one workload its selector picks. Only groups of two or more are reported, so a lone finding stays just a finding.
