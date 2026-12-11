@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/rbalukja15/k8s-doctor/internal/correlate"
 	"github.com/rbalukja15/k8s-doctor/internal/rules"
 	"github.com/rbalukja15/k8s-doctor/internal/snapshot"
 )
@@ -84,8 +85,9 @@ type Explanation struct {
 	Source string `json:"source"`
 }
 
-// Group is a set of related findings with one root cause (#17). Empty
-// until correlation lands.
+// Group is a set of related findings with one root cause (#17), formed by
+// internal/correlate. Narrative is set only when the LLM wrote one and it
+// passed the faithfulness check.
 type Group struct {
 	ID         string         `json:"id"`
 	Title      string         `json:"title"`
@@ -111,6 +113,10 @@ type Options struct {
 	Now          time.Time
 	LLM          bool
 	Explanations map[string]string
+	// Groups are the root-cause groups to report, from correlate.Groups.
+	Groups []correlate.Group
+	// Narratives are LLM root-cause narratives keyed by group ID.
+	Narratives map[string]string
 }
 
 // Build assembles a report from an engine result. Finding and rule order
@@ -163,6 +169,15 @@ func Build(snap *snapshot.Snapshot, reg *rules.Registry, engine *rules.Engine, r
 			Finding:     f,
 			Category:    rule.Category(),
 			Explanation: explanation,
+		})
+	}
+	for _, g := range opts.Groups {
+		r.Groups = append(r.Groups, Group{
+			ID:         g.ID,
+			Title:      g.Title,
+			Severity:   g.Severity,
+			FindingIDs: g.FindingIDs,
+			Narrative:  opts.Narratives[g.ID],
 		})
 	}
 	r.summarize(len(res.RulesRun), len(res.NotRun))

@@ -30,10 +30,10 @@ flowchart LR
 | Fixtures and runner | `fixtures/`, `internal/fixtures` | #15 | Done |
 | Overlay drift | `internal/drift` | #14, #28–#30 | Matching, field diff, `drift` command, eval scoring and HTML section done (#28–#30, #21, #19); per-target v2 report waits for #41 |
 | LLM client, redaction, `--no-llm` | `internal/llm` | #26 | Implemented |
-| Explain / correlate | `internal/llm` | #16, #17 | Explain with faithfulness check done (#16); correlation planned (#17) |
+| Explain / correlate | `internal/llm`, `internal/correlate` | #16, #17 | Done: explanations and group narratives, both behind the faithfulness check |
 | Patch drafting | — | #18 | Planned |
 | JSON + terminal report, CLI | `internal/report`, `internal/cli` | #20 | Done |
-| HTML report | `internal/report` | #19 | Done (`--format html`); patches and groups appear with #18 and #17 |
+| HTML report | `internal/report` | #19 | Done (`--format html`), with root-cause groups; patches appear with #18 |
 | Eval | `internal/eval`, `cmd/eval` | #21 | `make eval` and `make eval-llm` (faithfulness pass rate) done |
 
 ## Key contracts

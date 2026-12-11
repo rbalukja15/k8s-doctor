@@ -82,6 +82,19 @@ func (r *Report) WriteText(w io.Writer, opts TextOptions) error {
 		width = max(width, len(s.String()))
 	}
 	indent := strings.Repeat(" ", width+2)
+
+	if len(r.Groups) > 0 {
+		t.printf("%s\n", t.style(bold, "Root causes:"))
+		for _, g := range r.Groups {
+			label := fmt.Sprintf("%-*s", width, strings.ToUpper(g.Severity.String()))
+			t.printf("%s  %s  %s\n", t.style(severityStyle[g.Severity], label), g.Title,
+				t.style(dim, fmt.Sprintf("(%d %s)", len(g.FindingIDs), plural(len(g.FindingIDs), "finding", "findings"))))
+			for _, line := range wrap(g.Narrative, 80) {
+				t.printf("%s%s\n", indent, line)
+			}
+		}
+		t.printf("\n")
+	}
 	for _, f := range r.Findings {
 		label := fmt.Sprintf("%-*s", width, strings.ToUpper(f.Severity.String()))
 		t.printf("%s  %s  %s\n", t.style(severityStyle[f.Severity], label), t.style(bold, f.Resource.String()), t.style(dim, f.RuleID))
